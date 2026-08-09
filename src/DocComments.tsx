@@ -339,7 +339,7 @@ function DocComments({
       return
     }
 
-    const onMouseUp = () => {
+    const captureSelection = () => {
       if (editingId) {
         return
       }
@@ -362,10 +362,35 @@ function DocComments({
       setActiveCommentId('draft')
     }
 
-    scope.addEventListener('mouseup', onMouseUp)
+    // Selecting a whole paragraph or list means sweeping past its last word,
+    // so the button usually comes up in the margin outside the document
+    // column. Listen on the document and let the selection — not where the
+    // pointer happened to land — decide whether there is something to anchor.
+    const onMouseUp = (event: MouseEvent) => {
+      if (
+        event.target instanceof HTMLElement &&
+        event.target.closest('.comment-rail-fixed')
+      ) {
+        return
+      }
+      captureSelection()
+    }
+
+    // Keyboard selections (shift+arrows, select-all) never produce a mouseup.
+    const onKeyUp = (event: globalThis.KeyboardEvent) => {
+      const selectAll = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a'
+      if (!event.shiftKey && !selectAll) {
+        return
+      }
+      captureSelection()
+    }
+
+    document.addEventListener('mouseup', onMouseUp)
+    document.addEventListener('keyup', onKeyUp)
 
     return () => {
-      scope.removeEventListener('mouseup', onMouseUp)
+      document.removeEventListener('mouseup', onMouseUp)
+      document.removeEventListener('keyup', onKeyUp)
     }
   }, [docColRef, editingId, markdown, open, resolveSelectionAnchorOverride, setActiveCommentId, toc])
 

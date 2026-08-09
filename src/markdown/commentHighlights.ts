@@ -22,6 +22,10 @@ type Piece = {
   commentId: string
 }
 
+function blockOf(node: Text) {
+  return node.parentElement?.closest(BLOCK_SELECTOR) ?? null
+}
+
 function isMarkdownAnchor(
   comment: DocumentComment,
 ): comment is DocumentComment & { anchor: MarkdownCommentAnchor } {
@@ -80,16 +84,39 @@ export function applyCommentHighlights(
       continue
     }
 
-    for (const segment of segments) {
+    // Markup leaves formatting whitespace at block edges — the newline between
+    // a list item's text and its nested list, say. Inside a run that whitespace
+    // sits between words and must stay covered; at the ends of a run it would
+    // hang past the text, so trim there only.
+    const kept = segments.filter((segment) =>
+      (segment.node.nodeValue ?? '').slice(segment.start, segment.end).trim(),
+    )
+
+    kept.forEach((segment, position) => {
       const value = segment.node.nodeValue ?? ''
-      if (!value.slice(segment.start, segment.end).trim()) {
-        continue
+      const block = blockOf(segment.node)
+      let { start, end } = segment
+
+      if (position === 0 || blockOf(kept[position - 1].node) !== block) {
+        while (start < end && /\s/.test(value[start])) {
+          start += 1
+        }
+      }
+
+      if (position === kept.length - 1 || blockOf(kept[position + 1].node) !== block) {
+        while (end > start && /\s/.test(value[end - 1])) {
+          end -= 1
+        }
+      }
+
+      if (end <= start) {
+        return
       }
 
       const list = pieces.get(segment.node) ?? []
-      list.push({ start: segment.start, end: segment.end, commentId: comment.id })
+      list.push({ start, end, commentId: comment.id })
       pieces.set(segment.node, list)
-    }
+    })
   }
 
   const marks: HTMLElement[] = []

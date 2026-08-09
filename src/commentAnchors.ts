@@ -57,18 +57,17 @@ export function getNearestHeadingId(node: Node | null, scope: ParentNode) {
   return ''
 }
 
-export function getPaperRoot(node: Node | null, scope: ParentNode) {
-  let element =
-    node instanceof HTMLElement ? node : node?.parentElement ?? null
-
-  while (element && scope.contains(element)) {
-    if (element.matches('.paper-scroll, .paper-page, .paper-card')) {
-      return element
-    }
-    element = element.parentElement
+/**
+ * A drag often starts or finishes in the page margin, above the first line or
+ * below the last. What matters is that the selection covers some of the
+ * document, not where the pointer happened to go down or come up.
+ */
+function rangeTouchesScope(range: Range, scope: HTMLElement) {
+  try {
+    return range.intersectsNode(scope)
+  } catch {
+    return scope.contains(range.commonAncestorContainer)
   }
-
-  return null
 }
 
 function findHeadingLineIndex(markdown: string, entry: TocEntryLike) {
@@ -134,12 +133,6 @@ function getSectionPlainRange(
   }
 }
 
-/** True when the selection starts in page furniture rather than in the prose. */
-function startsInFurniture(node: Node | null) {
-  const element = node instanceof HTMLElement ? node : node?.parentElement ?? null
-  return Boolean(element?.closest('.page-running-header, .page-number, .measure-host'))
-}
-
 function trimToText(text: string, start: number, end: number) {
   let from = start
   let to = end
@@ -177,18 +170,13 @@ export function readSelectionContext(
   }
 
   const range = selection.getRangeAt(0)
-  if (!scope.contains(range.commonAncestorContainer)) {
+  if (!rangeTouchesScope(range, scope)) {
     return null
   }
 
-  if (startsInFurniture(range.startContainer)) {
-    return null
-  }
-
-  if (!getPaperRoot(range.startContainer, scope)) {
-    return null
-  }
-
+  // Page headers, page numbers and the off-screen measuring copy are absent
+  // from the index, so a boundary that lands on one clamps into the prose;
+  // a selection made up of nothing else collapses and is rejected below.
   const textIndex = index ?? buildDomTextIndex(scope)
   const rawStart = domPositionToOffset(
     textIndex,
