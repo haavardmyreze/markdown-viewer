@@ -40,9 +40,12 @@ export function normalizeCommentAnchor(anchor: CommentAnchor): CommentAnchor {
 
   return {
     kind: 'markdown',
+    space: anchor.space,
     start: anchor.start,
     end: anchor.end,
     quote: anchor.quote,
+    prefix: anchor.prefix,
+    suffix: anchor.suffix,
     headingId: anchor.headingId,
   }
 }

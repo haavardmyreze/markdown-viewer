@@ -15,7 +15,9 @@ import rehypeRaw from 'rehype-raw'
 import { type Theme, type ThemePreference } from './theme'
 import DocAssistant from './DocAssistant'
 import DocComments from './DocComments'
-import { injectCommentHighlights, resolveSelectionAnchor } from './commentAnchors'
+import { resolveSelectionAnchor } from './commentAnchors'
+import { applyCommentHighlights } from './markdown/commentHighlights'
+import { getPlainTextProjection } from './markdown/plainText'
 import { buildSearchSections, searchSections } from './documentSearch'
 import { useDocumentComments, type CommentAnchor } from './documentComments'
 import { headingId } from './headings'
@@ -322,9 +324,16 @@ function Reader({
   const pendingScrollAnchorRef = useRef<string | null>(null)
   const positionReadyRef = useRef(false)
 
+  const normalizedMarkdown = useMemo(() => {
+    if (!fileName.startsWith('clipboard.')) {
+      return markdown
+    }
+    return normalizePastedText(markdown, 'markdown')
+  }, [fileName, markdown])
+
   const commentSource = useMemo(
-    () => ({ format: 'markdown' as const, markdown }),
-    [markdown],
+    () => ({ format: 'markdown' as const, markdown: normalizedMarkdown }),
+    [normalizedMarkdown],
   )
   const {
     comments,
@@ -335,6 +344,11 @@ function Reader({
     deleteComment,
   } = useDocumentComments(docKey, commentSource)
 
+  // Read by the highlight painter without making it a dependency: repainting
+  // the whole document on every selection change would be wasted work.
+  const activeCommentIdRef = useRef(activeCommentId)
+  activeCommentIdRef.current = activeCommentId
+
   const handleAddComment = useCallback(
     (anchor: Parameters<typeof addComment>[0], body: string) => {
       return addComment(anchor, body)
@@ -342,20 +356,9 @@ function Reader({
     [addComment],
   )
 
-  const normalizedMarkdown = useMemo(() => {
-    if (!fileName.startsWith('clipboard.')) {
-      return markdown
-    }
-    return normalizePastedText(markdown, 'markdown')
-  }, [fileName, markdown])
-
-  const displayMarkdown = useMemo(
-    () =>
-      commentsOpen
-        ? injectCommentHighlights(normalizedMarkdown, comments)
-        : normalizedMarkdown,
-    [comments, commentsOpen, normalizedMarkdown],
-  )
+  // Comment highlights are painted into the rendered DOM, so the document
+  // itself is identical whether or not comment mode is on.
+  const displayMarkdown = normalizedMarkdown
 
   const blocks = useMemo(() => splitMarkdownBlocks(displayMarkdown), [displayMarkdown])
   const blockMeta = useMemo(() => computeBlockMeta(blocks), [blocks])
@@ -529,6 +532,27 @@ function Reader({
       findMarksRef.current = []
     }
   }, [searchOpen, trimmedSearchQuery, viewMode, pagedContent, cardContent, displayMarkdown])
+
+  // Comment highlights: paint each anchored passage into the rendered document.
+  // Declared after find so that if both ever repaint together, find tears down
+  // first and this pass rebuilds on a settled tree.
+  useEffect(() => {
+    if (!commentsOpen || comments.length === 0) {
+      return
+    }
+
+    const scope = docColRef.current
+    if (!scope) {
+      return
+    }
+
+    const painting = applyCommentHighlights(scope, comments, {
+      projectionLength: getPlainTextProjection(normalizedMarkdown).text.length,
+      activeCommentId: activeCommentIdRef.current,
+    })
+
+    return () => painting.clear()
+  }, [commentsOpen, comments, normalizedMarkdown, viewMode, pagedContent, cardContent])
 
   // Track the current match: accent it and bring it into view.
   useEffect(() => {
@@ -879,14 +903,14 @@ function Reader({
       return
     }
 
-    const anchor = resolveSelectionAnchor(markdown, selection, scope, toc)
+    const anchor = resolveSelectionAnchor(normalizedMarkdown, selection, scope, toc)
     if (!anchor) {
       return
     }
 
     setExternalDraft({ anchor, tick: Date.now() })
     openPanel('comments')
-  }, [markdown, openPanel, toc])
+  }, [normalizedMarkdown, openPanel, toc])
 
   const askAboutSelection = useCallback(
     (text: string) => {
@@ -1175,7 +1199,7 @@ function Reader({
         open={commentsOpen}
         onClose={() => panels.close('comments')}
         docColRef={docColRef}
-        markdown={markdown}
+        markdown={normalizedMarkdown}
         toc={toc}
         comments={comments}
         activeCommentId={activeCommentId}

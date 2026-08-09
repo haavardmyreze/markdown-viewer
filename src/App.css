@@ -2250,25 +2250,74 @@
   color: var(--ink);
 }
 
+/* One comment can span inline markup and several blocks, so it paints as a run
+   of marks. Only the ends of a run get padding, rounding and a side edge —
+   the run has to read as a single continuous highlight. */
 .paper-scroll mark.comment-highlight,
 .paper-page mark.comment-highlight,
 .paper-card mark.comment-highlight {
+  --comment-ring: color-mix(in srgb, var(--highlight-strong) 28%, transparent);
   background: color-mix(in srgb, var(--highlight) 58%, var(--content-highlight));
   color: inherit;
-  padding: 0.05em 0.15em;
-  border-radius: 3px;
+  padding: 0.05em 0;
+  border-radius: 0;
   cursor: pointer;
   transition: background 140ms ease, box-shadow 140ms ease;
 }
 
-.paper-scroll mark.comment-highlight:hover,
-.paper-page mark.comment-highlight:hover,
-.paper-card mark.comment-highlight:hover,
+.paper-scroll mark.comment-highlight[data-comment-edge~='start'],
+.paper-page mark.comment-highlight[data-comment-edge~='start'],
+.paper-card mark.comment-highlight[data-comment-edge~='start'] {
+  padding-left: 0.15em;
+  border-start-start-radius: 3px;
+  border-end-start-radius: 3px;
+}
+
+.paper-scroll mark.comment-highlight[data-comment-edge~='end'],
+.paper-page mark.comment-highlight[data-comment-edge~='end'],
+.paper-card mark.comment-highlight[data-comment-edge~='end'] {
+  padding-right: 0.15em;
+  border-start-end-radius: 3px;
+  border-end-end-radius: 3px;
+}
+
+.paper-scroll mark.comment-highlight.peer-hover,
+.paper-page mark.comment-highlight.peer-hover,
+.paper-card mark.comment-highlight.peer-hover,
 .paper-scroll mark.comment-highlight.active,
 .paper-page mark.comment-highlight.active,
 .paper-card mark.comment-highlight.active {
   background: color-mix(in srgb, var(--highlight) 82%, var(--content-highlight));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--highlight-strong) 28%, transparent);
+  box-shadow: 0 -2px 0 var(--comment-ring), 0 2px 0 var(--comment-ring);
+}
+
+.paper-scroll mark.comment-highlight.peer-hover[data-comment-edge~='start'],
+.paper-page mark.comment-highlight.peer-hover[data-comment-edge~='start'],
+.paper-card mark.comment-highlight.peer-hover[data-comment-edge~='start'],
+.paper-scroll mark.comment-highlight.active[data-comment-edge~='start'],
+.paper-page mark.comment-highlight.active[data-comment-edge~='start'],
+.paper-card mark.comment-highlight.active[data-comment-edge~='start'] {
+  box-shadow: 0 -2px 0 var(--comment-ring), 0 2px 0 var(--comment-ring),
+    -2px 0 0 var(--comment-ring);
+}
+
+.paper-scroll mark.comment-highlight.peer-hover[data-comment-edge~='end'],
+.paper-page mark.comment-highlight.peer-hover[data-comment-edge~='end'],
+.paper-card mark.comment-highlight.peer-hover[data-comment-edge~='end'],
+.paper-scroll mark.comment-highlight.active[data-comment-edge~='end'],
+.paper-page mark.comment-highlight.active[data-comment-edge~='end'],
+.paper-card mark.comment-highlight.active[data-comment-edge~='end'] {
+  box-shadow: 0 -2px 0 var(--comment-ring), 0 2px 0 var(--comment-ring),
+    2px 0 0 var(--comment-ring);
+}
+
+.paper-scroll mark.comment-highlight.peer-hover[data-comment-edge='start end'],
+.paper-page mark.comment-highlight.peer-hover[data-comment-edge='start end'],
+.paper-card mark.comment-highlight.peer-hover[data-comment-edge='start end'],
+.paper-scroll mark.comment-highlight.active[data-comment-edge='start end'],
+.paper-page mark.comment-highlight.active[data-comment-edge='start end'],
+.paper-card mark.comment-highlight.active[data-comment-edge='start end'] {
+  box-shadow: 0 0 0 2px var(--comment-ring);
 }
 
 .comment-connectors-fixed {

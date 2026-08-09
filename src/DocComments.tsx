@@ -47,10 +47,49 @@ type DocCommentsProps = {
   externalDraft?: { anchor: CommentAnchor; tick: number } | null
 }
 
+function commentHighlightSelector(commentId: string) {
+  const id = CSS.escape(commentId)
+  return `mark.comment-highlight[data-comment-id="${id}"], [data-comment-id="${id}"].csv-comment-hit, [data-comment-id="${id}"].code-comment-hit`
+}
+
 function getCommentHighlightElement(scope: HTMLElement, commentId: string) {
-  return scope.querySelector<HTMLElement>(
-    `mark.comment-highlight[data-comment-id="${CSS.escape(commentId)}"], [data-comment-id="${CSS.escape(commentId)}"].csv-comment-hit, [data-comment-id="${CSS.escape(commentId)}"].code-comment-hit`,
+  return scope.querySelector<HTMLElement>(commentHighlightSelector(commentId))
+}
+
+/**
+ * A comment that crosses inline markup or block boundaries paints as several
+ * marks, so the connector has to aim at the passage as a whole rather than at
+ * whichever fragment happens to come first.
+ */
+function getCommentHighlightRect(scope: HTMLElement, commentId: string) {
+  const elements = Array.from(
+    scope.querySelectorAll<HTMLElement>(commentHighlightSelector(commentId)),
   )
+  if (elements.length === 0) {
+    return null
+  }
+
+  let left = Infinity
+  let top = Infinity
+  let right = -Infinity
+  let bottom = -Infinity
+
+  for (const element of elements) {
+    const rect = element.getBoundingClientRect()
+    if (rect.width === 0 && rect.height === 0) {
+      continue
+    }
+    left = Math.min(left, rect.left)
+    top = Math.min(top, rect.top)
+    right = Math.max(right, rect.right)
+    bottom = Math.max(bottom, rect.bottom)
+  }
+
+  if (!Number.isFinite(left)) {
+    return null
+  }
+
+  return new DOMRect(left, top, right - left, bottom - top)
 }
 
 function formatCommentTime(timestamp: number) {
@@ -185,11 +224,9 @@ function DocComments({
       }
     } else {
       const card = cardRefs.current.get(activeCommentId)
-      const highlight = getCommentHighlightElement(scope, activeCommentId)
-      if (card && highlight) {
-        lines.push(
-          buildViewportConnector(activeCommentId, highlight.getBoundingClientRect(), card),
-        )
+      const highlightRect = getCommentHighlightRect(scope, activeCommentId)
+      if (card && highlightRect) {
+        lines.push(buildViewportConnector(activeCommentId, highlightRect, card))
       }
     }
 
