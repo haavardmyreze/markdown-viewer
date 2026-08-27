@@ -26,7 +26,7 @@ Supported extensions: `.md`, `.markdown`, `.pdf`, `.csv`, `.xlsx`, `.xls`, `.doc
 powershell -ExecutionPolicy Bypass -File .\Test-Launcher.ps1
 ```
 
-This opens `library/welcome.md` and prints diagnostics. If something fails, check:
+This writes a throwaway Markdown file to `%TEMP%`, opens it, and prints diagnostics. If something fails, check:
 
 ```
 %TEMP%\quiet-reader-launcher.log

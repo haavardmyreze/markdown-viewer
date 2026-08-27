@@ -11,14 +11,22 @@ export function buildHomeDocuments(
   recentDocs: RecentDocument[],
   libraryDocs: LibraryDoc[],
 ): HomeDocumentItem[] {
+  const libraryIds = new Set(libraryDocs.map((doc) => doc.id))
+  // A library document that has since been deleted from library/ leaves a
+  // recent entry behind that opens nothing — drop it rather than show a card
+  // that does not respond.
+  const liveRecents = recentDocs.filter(
+    (entry) => entry.kind !== 'library' || !entry.libraryId || libraryIds.has(entry.libraryId),
+  )
+
   const recentLibraryIds = new Set(
-    recentDocs
+    liveRecents
       .filter((entry) => entry.kind === 'library' && entry.libraryId)
       .map((entry) => entry.libraryId!),
   )
 
   return [
-    ...recentDocs.map((entry) => ({ source: 'recent' as const, entry, key: entry.id })),
+    ...liveRecents.map((entry) => ({ source: 'recent' as const, entry, key: entry.id })),
     ...libraryDocs
       .filter((doc) => !recentLibraryIds.has(doc.id))
       .map((doc) => ({ source: 'library' as const, doc, key: `library:${doc.id}` })),

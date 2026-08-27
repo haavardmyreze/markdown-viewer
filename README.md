@@ -15,11 +15,10 @@ npm run dev
 
 ## Document library
 
-Add Markdown files to the `library/` folder in this project:
+The `library/` folder ships empty. Add Markdown files to it:
 
 ```
 markdown-viewer/library/
-  welcome.md
   your-guide.md
   guides/naming-conventions.md
 ```
@@ -35,7 +34,7 @@ You can still use **Load Markdown** to open a one-off file from disk.
 Open a library document directly:
 
 ```
-http://localhost:5173/?doc=welcome
+http://localhost:5173/?doc=your-guide
 http://localhost:5173/?doc=guides/naming-conventions
 ```
 
