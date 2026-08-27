@@ -60,6 +60,7 @@ import {
 } from './pdfDocument'
 import PdfPage from './PdfPage'
 import { searchPdfPages } from './pdfSearch'
+import { usePdfSectionThumbnails } from './pdfThumbnails'
 import { computeFitZoom, findActiveSectionForPage } from './pdfViewUtils'
 
 type PdfReaderProps = {
@@ -95,6 +96,7 @@ export default function PdfReader({
   const [pageZoom, setPageZoom] = useState(1.1)
   const [searchQuery, setSearchQuery] = useState('')
   const [activeSectionId, setActiveSectionId] = useState('')
+  const [tocOpen, setTocOpen] = useState(false)
   const [externalDraft, setExternalDraft] = useState<{
     anchor: CommentAnchor
     tick: number
@@ -141,6 +143,22 @@ export default function PdfReader({
     updateComment,
     deleteComment,
   } = useDocumentComments(docKey, commentSource)
+
+  // Outline-less PDFs fall back to one section per page, where the page
+  // number is all the label ever says — the thumbnail carries that, so the
+  // number shrinks to a caption beside it.
+  const railSections = useMemo(() => {
+    if (!index) {
+      return []
+    }
+
+    return index.sections.map((section) => {
+      const pageOnly = /^pdf-page-(\d+)$/.exec(section.id)
+      return pageOnly ? { ...section, text: pageOnly[1] } : section
+    })
+  }, [index])
+
+  const sectionThumbnails = usePdfSectionThumbnails(pdf, railSections, tocOpen)
 
   const trimmedSearchQuery = searchQuery.trim()
   const searchResults = useMemo(
@@ -569,10 +587,12 @@ export default function PdfReader({
         ]}
       />
       <TocRail
-        sections={index.sections}
+        sections={railSections}
         activeId={activeSectionId}
         hidden={commentsOpen || drawMode}
+        thumbnails={sectionThumbnails}
         onNavigate={navigateToSection}
+        onExpandedChange={setTocOpen}
       />
       <ReaderTopbar
         fileName={fileName}
