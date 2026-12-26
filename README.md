@@ -13,6 +13,15 @@ npm install
 npm run dev
 ```
 
+## Tests
+
+```bash
+npm test
+npm run test:browser
+```
+
+The first runs the unit tests. The second builds the app and opens documents of every kind in Chromium; run `npx playwright install chromium` once before it.
+
 ## Document library
 
 The `library/` folder ships empty. Add Markdown files to it:
