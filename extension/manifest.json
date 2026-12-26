@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Quiet Reader for Markdown",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Open .md files with the Quiet Reader experience.",
   "browser_specific_settings": {
     "gecko": {

@@ -4,7 +4,7 @@ Open local documents in the hosted Quiet Reader using a small PowerShell launche
 
 ## Setup
 
-1. Edit `config.ps1` if your viewer URL is not `https://usd-pipeline-k7aa.vercel.app`.
+1. Edit `config.ps1` if your viewer URL is not `https://markdown-viewer-beta-eight.vercel.app`.
 2. Register file associations (per-user, no admin required):
 
 ```powershell

@@ -29,7 +29,7 @@ function normalizeSectionLabel(text: string) {
   return text
     .trim()
     .toLowerCase()
-    .replace(/^\d+[\.)]?\s+/, '')
+    .replace(/^\d+[.)]?\s+/, '')
 }
 
 function resolveSectionId(

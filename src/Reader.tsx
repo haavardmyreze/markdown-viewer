@@ -678,7 +678,7 @@ function Reader({
       }
       stepZoom(direction)
     })
-  }, [stepZoom])
+  }, [drawModeRef, stepZoom])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -695,7 +695,7 @@ function Reader({
 
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [focusSearchInput, openPanel, stepZoom])
+  }, [drawModeRef, focusSearchInput, openPanel, stepZoom])
 
   // After layout reflows from a view-mode or page-size change, restore scroll
   // position by anchoring to the same heading — not a raw scroll offset.
@@ -852,7 +852,7 @@ function Reader({
       window.removeEventListener('scroll', onScroll)
       window.removeEventListener('resize', onScroll)
     }
-  }, [toc, viewMode, pagedContent, cardContent, pageZoom, comments])
+  }, [drawModeRef, toc, viewMode, pagedContent, cardContent, pageZoom, comments])
 
   useEffect(() => {
     const updateFromHash = () => {

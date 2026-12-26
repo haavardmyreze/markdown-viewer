@@ -1,4 +1,4 @@
-const VIEWER_ORIGIN = 'https://usd-pipeline-k7aa.vercel.app'
+const VIEWER_ORIGIN = 'https://markdown-viewer-beta-eight.vercel.app'
 
 function viewerHomeUrl() {
   return `${VIEWER_ORIGIN}/`

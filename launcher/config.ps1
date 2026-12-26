@@ -1,7 +1,7 @@
 # Quiet Reader launcher configuration.
 # Edit ViewerOrigin if you deploy to a different host.
 
-$Script:ViewerOrigin = 'https://usd-pipeline-k7aa.vercel.app'
+$Script:ViewerOrigin = 'https://markdown-viewer-beta-eight.vercel.app'
 
 # Files larger than this are served from a temporary localhost URL instead of
 # being embedded in the browser URL (.NET URI encoding tops out around 65 KB).

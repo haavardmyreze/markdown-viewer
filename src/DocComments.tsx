@@ -238,7 +238,7 @@ function DocComments({
     }
 
     setConnectors(lines)
-  }, [activeCommentId, docColRef, draft, open])
+  }, [activeCommentId, docColRef, open])
 
   useLayoutEffect(() => {
     updateConnectors()

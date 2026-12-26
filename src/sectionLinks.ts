@@ -53,7 +53,7 @@ function normalizeSectionLabel(text: string) {
   return text
     .trim()
     .toLowerCase()
-    .replace(/^\d+[\.)]?\s+/, '')
+    .replace(/^\d+[.)]?\s+/, '')
 }
 
 type MentionIndex = { pattern: RegExp; byLabel: Map<string, SectionRef> } | null

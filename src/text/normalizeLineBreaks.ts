@@ -108,7 +108,7 @@ export function restoreCodeLineBreaks(text: string) {
   const starterPattern = new RegExp(`\\s+(?=(?:${CODE_LINE_STARTERS.join('|')})\\b)`, 'gi')
   result = result.replace(starterPattern, '\n')
   result = result.replace(/;(?=\s*(?:[a-zA-Z_$@]))/g, ';\n')
-  result = result.replace(/\{(?=\s*(?:[a-zA-Z_$"'(\[]))/g, '{\n')
+  result = result.replace(/\{(?=\s*(?:[a-zA-Z_$"'([]))/g, '{\n')
   result = result.replace(/\}(?=\s*(?:else|catch|finally|while)\b)/g, '}\n')
 
   return result

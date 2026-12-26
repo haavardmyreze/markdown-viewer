@@ -101,6 +101,8 @@ function DocAssistant({
     if (prefill.autoSend) {
       void runQuery(prefill.text)
     }
+    // Only a new prefill may send; runQuery changes with every message.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [open, prefill])
   const messagesRef = useRef<HTMLDivElement | null>(null)
   const panelRef = useRef<HTMLElement | null>(null)

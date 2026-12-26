@@ -42,7 +42,7 @@ The last opened library document is remembered in the browser.
 
 ## Firefox extension
 
-The extension is a thin redirect layer: it opens markdown in the hosted viewer at [usd-pipeline-k7aa.vercel.app](https://usd-pipeline-k7aa.vercel.app/). Deploying the web app updates the reader for everyone without reinstalling the add-on.
+The extension is a thin redirect layer: it opens markdown in the hosted viewer at [markdown-viewer-beta-eight.vercel.app](https://markdown-viewer-beta-eight.vercel.app/). Deploying the web app updates the reader for everyone without reinstalling the add-on.
 
 ```bash
 npm run build:firefox-extension
@@ -92,7 +92,7 @@ Signed output is written to `release/firefox-extension-signed/`.
 
 Extension behavior:
 
-- Auto-redirects `.md` / `.markdown` pages to `https://usd-pipeline-k7aa.vercel.app/?src=...`
+- Auto-redirects `.md` / `.markdown` pages to `https://markdown-viewer-beta-eight.vercel.app/?src=...`
 - For local `file://` markdown, the extension reads the file and passes the content to the viewer (web pages cannot fetch `file://` URLs directly)
 - Adds right-click actions:
   - **Open Markdown in Quiet Reader** (for markdown links)

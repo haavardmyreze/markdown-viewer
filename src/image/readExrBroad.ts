@@ -330,12 +330,12 @@ export function readExrFlexible(exrBuffer: Uint8Array): HdrifyImage {
           )
           channelValues.g = readChannelValue(
             blockDataView,
-            lineOffset + 1 * width * bytesPerChannel + x * bytesPerChannel,
+            lineOffset + width * bytesPerChannel + x * bytesPerChannel,
             primaryChannel.pixelType,
           )
           channelValues.b = readChannelValue(
             blockDataView,
-            lineOffset + 0 * width * bytesPerChannel + x * bytesPerChannel,
+            lineOffset + x * bytesPerChannel,
             primaryChannel.pixelType,
           )
         } else {
