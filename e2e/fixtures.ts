@@ -78,21 +78,27 @@ export async function png(page: Page, name: string, width: number, height: numbe
 
 /** The app at its library page. Any uncaught error fails the test. */
 export const test = base.extend<{ app: Page; open: (document: File) => Promise<void> }>({
-  app: async ({ page }, use) => {
+  app: async ({ page }, provide) => {
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
     await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort())
     await page.goto('/')
-    await use(page)
+    await provide(page)
     expect(errors).toEqual([])
   },
-  open: async ({ app }, use) => {
-    await use((document) => app.locator('input[type=file]').setInputFiles(document))
+  open: async ({ app }, provide) => {
+    await provide((document) => app.locator('input[type=file]').setInputFiles(document))
   },
 })
 
+/**
+ * Presses a button in the top bar, which hides while scrolling down. A plain
+ * click() would scroll the page to bring it back.
+ */
+export const press = (button: Locator) => button.dispatchEvent('click')
+
 export async function home(page: Page) {
-  await page.locator('.home-link').click()
+  await press(page.locator('.home-link'))
   await expect(page.getByRole('button', { name: 'Import' })).toBeVisible()
 }
 

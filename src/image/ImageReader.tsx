@@ -1,6 +1,4 @@
 import {
-  type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -11,23 +9,15 @@ import {
 import { type Theme, type ThemePreference } from '../theme'
 import {
   applyZoomKeyboardShortcut,
-  attachDocumentZoomWheel,
   isEditableKeyboardTarget,
 } from '../readerConfig'
-import {
-  formatCanvasZoomPercent,
-  nextCanvasWheelZoom,
-} from '../canvas/canvasZoom'
+import { formatCanvasZoomPercent } from '../canvas/canvasZoom'
+import { CANVAS_ZOOM } from '../canvas/panZoom'
+import { usePanZoom } from '../canvas/usePanZoom'
 import { useCanvasZoomScrub } from '../canvas/useCanvasZoomScrub'
-import {
-  clampPan,
-  fitCanvasSheetInViewport,
-  stepCanvasZoomAtViewportCenter,
-  zoomAtPoint,
-  type CsvViewportState,
-} from '../csv/csvViewport'
 import { ReaderTopbar, type TopbarAction } from '../ui/ReaderTopbar'
 import { ThemePicker } from '../ui/ThemePicker'
+import { SheetZoomSetting } from '../ui/ZoomSettings'
 import { CommandPalette } from '../ui/CommandPalette'
 import { InkAnnotation } from '../ui/InkAnnotation'
 import { LaserPointer } from '../ui/LaserPointer'
@@ -37,7 +27,6 @@ import {
   createDrawPaletteAction,
   createLaserPaletteAction,
   useCsvInkBinding,
-  usePanZoomInkNavigation,
   useReaderDrawMode,
 } from '../ui/useReaderInk'
 import {
@@ -63,10 +52,6 @@ type ImageReaderProps = {
   onOpenLibrary: (doc: LibraryDoc) => void
 }
 
-function canStartPan(event: ReactPointerEvent<HTMLDivElement>) {
-  return event.button === 1
-}
-
 export default function ImageReader({
   fileName,
   docKey,
@@ -77,24 +62,14 @@ export default function ImageReader({
   onHome,
   onOpenLibrary,
 }: ImageReaderProps) {
-  const readerRootRef = useRef<HTMLDivElement | null>(null)
-  const viewportRef = useRef<HTMLDivElement | null>(null)
-  const sheetRef = useRef<HTMLDivElement | null>(null)
   const displayCanvasRef = useRef<HTMLCanvasElement | null>(null)
-  const panSessionRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
 
   const fittedImageRef = useRef<ArrayBuffer | null>(null)
 
   const [decoded, setDecoded] = useState<DecodedImage | null>(null)
   const [loadError, setLoadError] = useState('')
-  const [isPanning, setIsPanning] = useState(false)
   const [exposure, setExposure] = useState(0)
   const [toneMapping, setToneMapping] = useState<ToneMappingType>('aces')
-  const [viewport, setViewport] = useState<CsvViewportState>({
-    panX: 0,
-    panY: 0,
-    zoom: 1,
-  })
 
   const sheetLayout = useMemo(
     () =>
@@ -118,85 +93,18 @@ export default function ImageReader({
 
   const isHdr = decoded?.kind === 'exr' || decoded?.kind === 'hdr'
 
-  const clampViewportPan = useCallback((next: CsvViewportState): CsvViewportState => {
-    const sheet = sheetRef.current
-    const viewportElement = viewportRef.current
-    if (!sheet || !viewportElement) {
-      return next
-    }
-
-    return {
-      ...next,
-      ...clampPan(
-        next.panX,
-        next.panY,
-        next.zoom,
-        sheet.offsetWidth,
-        sheet.offsetHeight,
-        viewportElement.clientWidth,
-        viewportElement.clientHeight,
-      ),
-    }
-  }, [])
-
-  const inkNavigation = usePanZoomInkNavigation(viewportRef, setViewport, clampViewportPan, {
-    canvasZoom: true,
-  })
+  const panZoom = usePanZoom(CANVAS_ZOOM, drawModeRef)
+  const { viewport, viewportRef, stepZoom, fit: fitImage, resetZoom } = panZoom
   const inkBinding = useCsvInkBinding(
     viewportRef,
     viewport.panX,
     viewport.panY,
     viewport.zoom,
-    inkNavigation,
+    panZoom.inkNavigation,
     strokeUnitScale,
   )
 
-  useCanvasZoomScrub(viewportRef, setViewport, clampViewportPan, Boolean(decoded))
-
-  const fitImage = useCallback(() => {
-    const sheet = sheetRef.current
-    const viewportElement = viewportRef.current
-    if (!sheet || !viewportElement) {
-      return
-    }
-
-    setViewport(
-      fitCanvasSheetInViewport(
-        sheet.offsetWidth,
-        sheet.offsetHeight,
-        viewportElement.clientWidth,
-        viewportElement.clientHeight,
-        40,
-        1,
-      ),
-    )
-  }, [])
-
-  const resetZoomTo100 = useCallback(() => {
-    const sheet = sheetRef.current
-    const viewportElement = viewportRef.current
-    if (!sheet || !viewportElement) {
-      setViewport((current) => ({ ...current, zoom: 1 }))
-      return
-    }
-
-    setViewport({
-      zoom: 1,
-      panX: (viewportElement.clientWidth - sheet.offsetWidth) / 2,
-      panY: (viewportElement.clientHeight - sheet.offsetHeight) / 2,
-    })
-  }, [])
-
-  const stepZoom = useCallback((direction: 'in' | 'out') => {
-    const viewportElement = viewportRef.current
-    if (!viewportElement) {
-      return
-    }
-
-    setViewport((current) =>
-      stepCanvasZoomAtViewportCenter(current, direction, viewportElement.getBoundingClientRect()),
-    )
-  }, [])
+  useCanvasZoomScrub(viewportRef, viewport, panZoom.move, Boolean(decoded))
 
   const copyImageWithInk = useCallback(async () => {
     if (!decoded) {
@@ -310,117 +218,6 @@ export default function ImageReader({
   }, [decoded, fitImage, imageData, sheetLayout])
 
   useEffect(() => {
-    const root = readerRootRef.current
-    if (!root) {
-      return
-    }
-
-    return attachDocumentZoomWheel(
-      root,
-      (_direction, event) => {
-        const viewportElement = viewportRef.current
-        if (!viewportElement) {
-          return
-        }
-
-        setViewport((current) => {
-          const nextZoom = nextCanvasWheelZoom(current.zoom, event.deltaY)
-          return clampViewportPan(
-            zoomAtPoint(
-              current.panX,
-              current.panY,
-              current.zoom,
-              nextZoom,
-              event.clientX,
-              event.clientY,
-              viewportElement.getBoundingClientRect(),
-            ),
-          )
-        })
-      },
-      { shouldHandle: () => !drawModeRef.current },
-    )
-  }, [clampViewportPan, drawModeRef])
-
-  const handleViewportWheel = useCallback(
-    (event: WheelEvent) => {
-      if (event.ctrlKey || event.metaKey) {
-        return
-      }
-
-      event.preventDefault()
-      setViewport((current) =>
-        clampViewportPan({
-          ...current,
-          panX: current.panX - event.deltaX,
-          panY: current.panY - event.deltaY,
-        }),
-      )
-    },
-    [clampViewportPan],
-  )
-
-  useEffect(() => {
-    const viewportElement = viewportRef.current
-    if (!viewportElement) {
-      return
-    }
-
-    viewportElement.addEventListener('wheel', handleViewportWheel, { passive: false })
-    return () => viewportElement.removeEventListener('wheel', handleViewportWheel)
-  }, [handleViewportWheel, decoded])
-
-  const handleViewportPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    if (drawModeRef.current || !canStartPan(event)) {
-      return
-    }
-
-    event.preventDefault()
-    viewportRef.current?.setPointerCapture(event.pointerId)
-    setViewport((current) => {
-      panSessionRef.current = {
-        x: event.clientX,
-        y: event.clientY,
-        panX: current.panX,
-        panY: current.panY,
-      }
-      return current
-    })
-    setIsPanning(true)
-  }, [drawModeRef])
-
-  const handleViewportPointerMove = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
-      const session = panSessionRef.current
-      if (!session) {
-        return
-      }
-
-      setViewport((current) =>
-        clampViewportPan({
-          ...current,
-          panX: session.panX + (event.clientX - session.x),
-          panY: session.panY + (event.clientY - session.y),
-        }),
-      )
-    },
-    [clampViewportPan],
-  )
-
-  const endPan = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!panSessionRef.current) {
-      return
-    }
-
-    if (viewportRef.current?.hasPointerCapture(event.pointerId)) {
-      viewportRef.current.releasePointerCapture(event.pointerId)
-    }
-
-    panSessionRef.current = null
-    setIsPanning(false)
-  }, [])
-
-  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (applyZoomKeyboardShortcut(event, stepZoom)) {
         return
@@ -431,44 +228,18 @@ export default function ImageReader({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [stepZoom])
 
-  const sheetStyle = {
-    transform: `translate(${viewport.panX}px, ${viewport.panY}px) scale(${viewport.zoom})`,
-  } as CSSProperties
-
-  const viewportClassName = ['csv-viewport', isPanning ? 'csv-viewport-panning' : '']
-    .filter(Boolean)
-    .join(' ')
-
   const topbarActions: TopbarAction[] = [
     createPresentTopbarAction(presentActive, togglePresent),
   ]
 
   const settingsContent = (
     <>
-      <div className="settings-group">
-        <div className="settings-label-row">
-          <p className="settings-label">Zoom</p>
-          <span className="scale-value" aria-live="polite">
-            {formatCanvasZoomPercent(viewport.zoom)}
-          </span>
-        </div>
-        <div className="scale-control">
-          <button type="button" className="scale-step" aria-label="Zoom out" onClick={() => stepZoom('out')}>
-            −
-          </button>
-          <div className="segmented settings-inline-seg">
-            <button type="button" className="seg" onClick={fitImage}>
-              Fit
-            </button>
-            <button type="button" className="seg" onClick={resetZoomTo100}>
-              100%
-            </button>
-          </div>
-          <button type="button" className="scale-step" aria-label="Zoom in" onClick={() => stepZoom('in')}>
-            +
-          </button>
-        </div>
-      </div>
+      <SheetZoomSetting
+        label={formatCanvasZoomPercent(viewport.zoom)}
+        onStep={stepZoom}
+        onFit={fitImage}
+        onReset={resetZoom}
+      />
 
       {isHdr ? (
         <>
@@ -538,7 +309,7 @@ export default function ImageReader({
         id: 'zoom-100',
         title: 'Zoom: 100%',
         keywords: 'zoom scale reset',
-        action: resetZoomTo100,
+        action: resetZoom,
       },
       {
         id: 'library',
@@ -554,7 +325,7 @@ export default function ImageReader({
   return (
     <div
       className="reader-root reader-root-pan"
-      ref={readerRootRef}
+      ref={panZoom.rootRef}
       data-theme={theme}
       data-draw-mode={drawMode ? 'true' : undefined}
       data-laser-mode={laserMode ? 'true' : undefined}
@@ -577,19 +348,7 @@ export default function ImageReader({
       <div className="reader-canvas reader-canvas-image" data-theme={theme}>
         <div className="doc-stage csv-stage">
           <div className="doc-col csv-doc-col">
-            <div
-              ref={viewportRef}
-              className={viewportClassName}
-              onPointerDown={handleViewportPointerDown}
-              onPointerMove={handleViewportPointerMove}
-              onPointerUp={endPan}
-              onPointerCancel={endPan}
-              onContextMenu={(event) => {
-                if (event.button === 1) {
-                  event.preventDefault()
-                }
-              }}
-            >
+            <div {...panZoom.viewportProps}>
               {loadError ? (
                 <article className="paper-scroll image-paper image-paper-message">
                   <h1>Unable to display image</h1>
@@ -600,7 +359,7 @@ export default function ImageReader({
                   <p>Loading {fileName}…</p>
                 </div>
               ) : (
-                <div className="csv-sheet-layer" ref={sheetRef} style={sheetStyle}>
+                <div {...panZoom.sheetProps}>
                   <article className="image-paper">
                     <p className="image-meta-bar">
                       <span>

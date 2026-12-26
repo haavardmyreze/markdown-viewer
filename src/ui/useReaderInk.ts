@@ -1,14 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react'
-import type { Dispatch, RefObject, SetStateAction } from 'react'
-import {
-  wheelZoomDelta,
-  zoomAtPoint,
-  type CsvViewportState,
-} from '../csv/csvViewport'
-import { clampPageZoom } from '../readerConfig'
-import {
-  nextCanvasWheelZoom,
-} from '../canvas/canvasZoom'
+import { useCallback, useEffect, useRef } from 'react'
+import type { RefObject } from 'react'
 import {
   codeInkLayerKey,
   csvInkLayerKey,
@@ -38,75 +29,6 @@ export type InkBinding = {
   navigation?: InkViewportNavigation
   /** Bump when the viewport moves without a window scroll (e.g. CSV pan). */
   viewportVersion?: number
-}
-
-export type PanZoomInkNavigationOptions = {
-  /** Use exponential canvas zoom (image viewer) instead of linear page zoom. */
-  canvasZoom?: boolean
-}
-
-export function usePanZoomInkNavigation(
-  viewportRef: RefObject<HTMLElement | null>,
-  setViewport: Dispatch<SetStateAction<CsvViewportState>>,
-  clampViewportPan: (next: CsvViewportState) => CsvViewportState,
-  options?: PanZoomInkNavigationOptions,
-): InkViewportNavigation {
-  const canvasZoom = options?.canvasZoom ?? false
-  const panBy = useCallback(
-    (deltaX: number, deltaY: number) => {
-      setViewport((current) =>
-        clampViewportPan({
-          ...current,
-          panX: current.panX + deltaX,
-          panY: current.panY + deltaY,
-        }),
-      )
-    },
-    [clampViewportPan, setViewport],
-  )
-
-  const handleWheel = useCallback(
-    (event: WheelEvent) => {
-      event.preventDefault()
-
-      if (event.ctrlKey || event.metaKey) {
-        const viewportElement = viewportRef.current
-        if (!viewportElement) {
-          return
-        }
-
-        const delta = wheelZoomDelta(event.deltaY)
-        setViewport((current) => {
-          const nextZoom = canvasZoom
-            ? nextCanvasWheelZoom(current.zoom, event.deltaY)
-            : clampPageZoom(current.zoom + delta)
-          return clampViewportPan(
-            zoomAtPoint(
-              current.panX,
-              current.panY,
-              current.zoom,
-              nextZoom,
-              event.clientX,
-              event.clientY,
-              viewportElement.getBoundingClientRect(),
-            ),
-          )
-        })
-        return
-      }
-
-      setViewport((current) =>
-        clampViewportPan({
-          ...current,
-          panX: current.panX - event.deltaX,
-          panY: current.panY - event.deltaY,
-        }),
-      )
-    },
-    [canvasZoom, clampViewportPan, setViewport, viewportRef],
-  )
-
-  return useMemo(() => ({ panBy, handleWheel }), [panBy, handleWheel])
 }
 
 export function useReaderDrawMode(onActivate?: () => void) {

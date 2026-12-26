@@ -1,5 +1,5 @@
 import type { CsvDocumentIndex } from './csvDocument'
-import type { CsvViewportState } from './csvViewport'
+import type { PanZoomState } from '../canvas/panZoom'
 
 /** Must match `.csv-table-windowed` in App.css. */
 export const CSV_ROW_HEIGHT = 38
@@ -42,7 +42,7 @@ export type RowRange = { start: number; end: number }
  * groups, so that most movements change nothing.
  */
 export function visibleCsvRows(
-  viewport: CsvViewportState,
+  viewport: PanZoomState,
   viewportHeight: number,
   bodyTop: number,
   rowCount: number,

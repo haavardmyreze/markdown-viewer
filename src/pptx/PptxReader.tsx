@@ -5,14 +5,13 @@ import {
   attachDocumentZoomWheel,
   clampPageZoom,
   isEditableKeyboardTarget,
-  PAGE_ZOOM_MAX,
-  PAGE_ZOOM_MIN,
   stepPageZoom,
 } from '../readerConfig'
 import { ReaderTopbar, type TopbarAction } from '../ui/ReaderTopbar'
 import { useDocumentShell } from '../ui/useDocumentShell'
 import { SearchPanel } from '../ui/SearchPanel'
 import { ThemePicker } from '../ui/ThemePicker'
+import { PageScaleSetting } from '../ui/ZoomSettings'
 import { CommandPalette } from '../ui/CommandPalette'
 import { createAskTopbarAction, createSearchTopbarAction } from '../ui/topbarActions'
 import { actionsPaletteGroup, libraryPaletteGroup, themePaletteGroup } from '../ui/paletteGroups'
@@ -215,7 +214,6 @@ export default function PptxReader({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [focusSearchInput, openPanel, stepZoom])
 
-  const pageZoomPercent = Math.round(pageZoom * 100)
 
   const topbarActions: TopbarAction[] = [
     createSearchTopbarAction(searchOpen || Boolean(trimmedSearchQuery), () => {
@@ -229,44 +227,7 @@ export default function PptxReader({
 
   const settingsContent = (
     <>
-      <div className="settings-group">
-        <div className="settings-label-row">
-          <p className="settings-label">Scale</p>
-          <span className="scale-value" aria-live="polite">
-            {pageZoomPercent}%
-          </span>
-        </div>
-        <div className="scale-control">
-          <button
-            type="button"
-            className="scale-step"
-            aria-label="Zoom out"
-            onClick={() => stepZoom('out')}
-            disabled={pageZoom <= PAGE_ZOOM_MIN}
-          >
-            −
-          </button>
-          <input
-            type="range"
-            className="scale-slider"
-            min={PAGE_ZOOM_MIN * 100}
-            max={PAGE_ZOOM_MAX * 100}
-            step={1}
-            value={pageZoomPercent}
-            aria-label="Page scale"
-            onChange={(event) => changePageZoom(Number(event.target.value) / 100)}
-          />
-          <button
-            type="button"
-            className="scale-step"
-            aria-label="Zoom in"
-            onClick={() => stepZoom('in')}
-            disabled={pageZoom >= PAGE_ZOOM_MAX}
-          >
-            +
-          </button>
-        </div>
-      </div>
+      <PageScaleSetting zoom={pageZoom} onStep={stepZoom} onChange={changePageZoom} />
 
       <ThemePicker preference={themePreference} onSelect={onSelectTheme} />
     </>

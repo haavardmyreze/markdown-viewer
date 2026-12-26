@@ -1,6 +1,4 @@
 import {
-  type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -16,15 +14,13 @@ import { useDocumentComments } from '../documentComments'
 import { type Theme, type ThemePreference } from '../theme'
 import {
   applyZoomKeyboardShortcut,
-  attachDocumentZoomWheel,
-  clampPageZoom,
   isEditableKeyboardTarget,
-  isZoomWheelEvent,
 } from '../readerConfig'
 import { ReaderTopbar, type TopbarAction } from '../ui/ReaderTopbar'
 import { useDocumentShell } from '../ui/useDocumentShell'
 import { SearchPanel } from '../ui/SearchPanel'
 import { ThemePicker } from '../ui/ThemePicker'
+import { SheetZoomSetting } from '../ui/ZoomSettings'
 import { CommandPalette } from '../ui/CommandPalette'
 import { InkAnnotation } from '../ui/InkAnnotation'
 import { LaserPointer } from '../ui/LaserPointer'
@@ -38,7 +34,6 @@ import {
   createDrawPaletteAction,
   createLaserPaletteAction,
   useCsvInkBinding,
-  usePanZoomInkNavigation,
 } from '../ui/useReaderInk'
 import {
   actionsPaletteGroup,
@@ -56,16 +51,8 @@ import {
   loadCsvWrapTextPreference,
   saveCsvWrapTextPreference,
 } from './csvViewConfig'
-import {
-  centerPanOnElement,
-  centerPanOnPoint,
-  clampPan,
-  fitSheetInViewport,
-  stepZoomAtViewportCenter,
-  type CsvViewportState,
-  wheelZoomDelta,
-  zoomAtPoint,
-} from './csvViewport'
+import { centerPanOnElement, centerPanOnPoint, PAGE_ZOOM } from '../canvas/panZoom'
+import { usePanZoom } from '../canvas/usePanZoom'
 
 type CsvReaderProps = {
   fileName: string
@@ -80,10 +67,6 @@ type CsvReaderProps = {
 
 const COMMENT_SOURCE = { format: 'csv' as const }
 
-function canStartPan(event: ReactPointerEvent<HTMLDivElement>) {
-  return event.button === 1
-}
-
 export default function CsvReader({
   fileName,
   docKey,
@@ -95,11 +78,7 @@ export default function CsvReader({
   onOpenLibrary,
 }: CsvReaderProps) {
   const docColRef = useRef<HTMLDivElement | null>(null)
-  const readerRootRef = useRef<HTMLDivElement | null>(null)
-  const viewportRef = useRef<HTMLDivElement | null>(null)
-  const sheetRef = useRef<HTMLDivElement | null>(null)
   const searchInputRef = useRef<HTMLInputElement | null>(null)
-  const panSessionRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
   const [wrapText, setWrapText] = useState(() => loadCsvWrapTextPreference())
   const [searchQuery, setSearchQuery] = useState('')
   const [activeCellId, setActiveCellId] = useState('')
@@ -108,12 +87,6 @@ export default function CsvReader({
     tick: number
     autoSend?: boolean
   } | null>(null)
-  const [isPanning, setIsPanning] = useState(false)
-  const [viewport, setViewport] = useState<CsvViewportState>({
-    panX: 0,
-    panY: 0,
-    zoom: 1,
-  })
 
   const {
     panels,
@@ -134,6 +107,9 @@ export default function CsvReader({
     exitPresentationMode,
     drawModeRef,
   } = present
+
+  const panZoom = usePanZoom(PAGE_ZOOM, drawModeRef)
+  const { viewport, viewportRef, sheetRef, move, stepZoom, fit: fitSheet, resetZoom } = panZoom
 
   const index = useMemo(() => buildCsvDocumentIndex(csvContent), [csvContent])
 
@@ -166,72 +142,6 @@ export default function CsvReader({
     ? visibleCsvRows(viewport, window.innerHeight, bodyTop, index.rowCount)
     : { start: 0, end: index.rowCount }
 
-  const fitSheet = useCallback(() => {
-    const sheet = sheetRef.current
-    const viewportElement = viewportRef.current
-    if (!sheet || !viewportElement) {
-      return
-    }
-
-    setViewport(
-      fitSheetInViewport(
-        sheet.offsetWidth,
-        sheet.offsetHeight,
-        viewportElement.clientWidth,
-        viewportElement.clientHeight,
-      ),
-    )
-  }, [])
-
-  const resetZoomTo100 = useCallback(() => {
-    const sheet = sheetRef.current
-    const viewportElement = viewportRef.current
-    if (!sheet || !viewportElement) {
-      setViewport((current) => ({ ...current, zoom: 1 }))
-      return
-    }
-
-    setViewport({
-      zoom: 1,
-      panX: Math.max(40, (viewportElement.clientWidth - sheet.offsetWidth) / 2),
-      panY: Math.max(40, (viewportElement.clientHeight - sheet.offsetHeight) / 2),
-    })
-  }, [])
-
-  const clampViewportPan = useCallback((next: CsvViewportState): CsvViewportState => {
-    const sheet = sheetRef.current
-    const viewportElement = viewportRef.current
-    if (!sheet || !viewportElement) {
-      return next
-    }
-
-    return {
-      ...next,
-      ...clampPan(
-        next.panX,
-        next.panY,
-        next.zoom,
-        sheet.offsetWidth,
-        sheet.offsetHeight,
-        viewportElement.clientWidth,
-        viewportElement.clientHeight,
-      ),
-    }
-  }, [])
-
-  const stepZoom = useCallback((direction: 'in' | 'out') => {
-    const viewportElement = viewportRef.current
-    if (!viewportElement) {
-      return
-    }
-
-    setViewport((current) =>
-      clampViewportPan(
-        stepZoomAtViewportCenter(current, direction, viewportElement.getBoundingClientRect()),
-      ),
-    )
-  }, [clampViewportPan])
-
   const openComments = useCallback(() => openPanel('comments'), [openPanel])
 
   const focusSearchInput = useCallback(() => {
@@ -246,13 +156,12 @@ export default function CsvReader({
     [openPanel],
   )
 
-  const inkNavigation = usePanZoomInkNavigation(viewportRef, setViewport, clampViewportPan)
   const inkBinding = useCsvInkBinding(
     viewportRef,
     viewport.panX,
     viewport.panY,
     viewport.zoom,
-    inkNavigation,
+    panZoom.inkNavigation,
   )
 
   const focusElementInViewport = useCallback((element: HTMLElement | null) => {
@@ -262,11 +171,11 @@ export default function CsvReader({
       return
     }
 
-    setViewport((current) => ({
+    move((current) => ({
       ...current,
       ...centerPanOnElement(element, sheet, viewportElement, current.zoom),
     }))
-  }, [])
+  }, [move, sheetRef, viewportRef])
 
   /** Works for rows that have not been drawn yet, too. */
   const revealRow = useCallback(
@@ -286,16 +195,16 @@ export default function CsvReader({
       const table = header?.closest('table')
       const x = (table?.offsetLeft ?? 0) + (header ? header.offsetLeft + header.offsetWidth / 2 : 0)
       const y = bodyTop + (row + 0.5) * CSV_ROW_HEIGHT
-      setViewport((current) => {
+      move((current) => {
         const centered = centerPanOnPoint(x, y, viewportElement, current.zoom)
-        return clampViewportPan({
+        return {
           ...current,
           panY: centered.panY,
           panX: col === undefined ? current.panX : centered.panX,
-        })
+        }
       })
     },
-    [bodyTop, clampViewportPan, columnWidths, focusElementInViewport],
+    [bodyTop, columnWidths, focusElementInViewport, move, sheetRef, viewportRef],
   )
 
   const scrollToCell = useCallback(
@@ -338,121 +247,10 @@ export default function CsvReader({
     [addComment],
   )
 
-  const handleViewportWheel = useCallback((event: WheelEvent) => {
-    if (isZoomWheelEvent(event)) {
-      return
-    }
-
-    event.preventDefault()
-    setViewport((current) =>
-      clampViewportPan({
-        ...current,
-        panX: current.panX - event.deltaX,
-        panY: current.panY - event.deltaY,
-      }),
-    )
-  }, [clampViewportPan])
-
-  useEffect(() => {
-    const root = readerRootRef.current
-    if (!root) {
-      return
-    }
-
-    return attachDocumentZoomWheel(
-      root,
-      (_direction, event) => {
-        const viewportElement = viewportRef.current
-        if (!viewportElement) {
-          return
-        }
-
-        const delta = wheelZoomDelta(event.deltaY)
-        setViewport((current) => {
-          const nextZoom = clampPageZoom(current.zoom + delta)
-          return clampViewportPan(
-            zoomAtPoint(
-              current.panX,
-              current.panY,
-              current.zoom,
-              nextZoom,
-              event.clientX,
-              event.clientY,
-              viewportElement.getBoundingClientRect(),
-            ),
-          )
-        })
-      },
-      { shouldHandle: () => !drawModeRef.current },
-    )
-  }, [clampViewportPan, drawModeRef])
-
-  useEffect(() => {
-    const viewportElement = viewportRef.current
-    if (!viewportElement) {
-      return
-    }
-
-    viewportElement.addEventListener('wheel', handleViewportWheel, { passive: false })
-    return () => viewportElement.removeEventListener('wheel', handleViewportWheel)
-  }, [handleViewportWheel, index.headers.length])
-
-  const handleViewportPointerDown = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (drawModeRef.current || !canStartPan(event)) {
-        return
-      }
-
-      event.preventDefault()
-      viewportRef.current?.setPointerCapture(event.pointerId)
-      setViewport((current) => {
-        panSessionRef.current = {
-          x: event.clientX,
-          y: event.clientY,
-          panX: current.panX,
-          panY: current.panY,
-        }
-        return current
-      })
-      setIsPanning(true)
-    },
-    [],
-  )
-
-  const handleViewportPointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    const session = panSessionRef.current
-    if (!session) {
-      return
-    }
-
-    setViewport((current) =>
-      clampViewportPan({
-        ...current,
-        panX: session.panX + (event.clientX - session.x),
-        panY: session.panY + (event.clientY - session.y),
-      }),
-    )
-  }, [clampViewportPan])
-
-  const endPan = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!panSessionRef.current) {
-      return
-    }
-
-    if (viewportRef.current?.hasPointerCapture(event.pointerId)) {
-      viewportRef.current.releasePointerCapture(event.pointerId)
-    }
-
-    panSessionRef.current = null
-    setIsPanning(false)
-  }, [])
-
   useEffect(() => {
     closeAllPanels()
     setSearchQuery('')
     setActiveCellId('')
-    setIsPanning(false)
-    panSessionRef.current = null
   }, [csvContent, docKey, closeAllPanels])
 
   useLayoutEffect(() => {
@@ -467,7 +265,7 @@ export default function CsvReader({
     })
 
     return () => window.cancelAnimationFrame(frame)
-  }, [csvContent, fitSheet, index.headers.length, wrapText])
+  }, [csvContent, fitSheet, index.headers.length, sheetRef, wrapText])
 
   useEffect(() => {
     saveCsvWrapTextPreference(wrapText)
@@ -491,13 +289,6 @@ export default function CsvReader({
   }, [focusSearchInput, openPanel, stepZoom])
 
   const hasData = index.headers.length > 0
-  const sheetStyle = {
-    transform: `translate(${viewport.panX}px, ${viewport.panY}px) scale(${viewport.zoom})`,
-  } as CSSProperties
-  const viewportClassName = ['csv-viewport', isPanning ? 'csv-viewport-panning' : '']
-    .filter(Boolean)
-    .join(' ')
-
   const topbarActions: TopbarAction[] = [
     createSearchTopbarAction(searchOpen || Boolean(trimmedSearchQuery), () => {
       panels.toggle('search')
@@ -514,40 +305,12 @@ export default function CsvReader({
 
   const settingsContent = (
     <>
-      <div className="settings-group">
-        <div className="settings-label-row">
-          <p className="settings-label">Zoom</p>
-          <span className="scale-value" aria-live="polite">
-            {Math.round(viewport.zoom * 100)}%
-          </span>
-        </div>
-        <div className="scale-control">
-          <button
-            type="button"
-            className="scale-step"
-            aria-label="Zoom out"
-            onClick={() => stepZoom('out')}
-          >
-            −
-          </button>
-          <div className="segmented settings-inline-seg">
-            <button type="button" className="seg" onClick={fitSheet}>
-              Fit
-            </button>
-            <button type="button" className="seg" onClick={resetZoomTo100}>
-              100%
-            </button>
-          </div>
-          <button
-            type="button"
-            className="scale-step"
-            aria-label="Zoom in"
-            onClick={() => stepZoom('in')}
-          >
-            +
-          </button>
-        </div>
-      </div>
+      <SheetZoomSetting
+        label={`${Math.round(viewport.zoom * 100)}%`}
+        onStep={stepZoom}
+        onFit={fitSheet}
+        onReset={resetZoom}
+      />
       <div className="settings-group" hidden={columnWidths !== null}>
         <p className="settings-label">Text</p>
         <div className="segmented">
@@ -607,7 +370,7 @@ export default function CsvReader({
         id: 'zoom-100',
         title: 'Zoom: 100%',
         keywords: 'zoom scale reset',
-        action: resetZoomTo100,
+        action: resetZoom,
       },
       {
         id: 'library',
@@ -623,7 +386,7 @@ export default function CsvReader({
   return (
     <div
       className="reader-root reader-root-pan"
-      ref={readerRootRef}
+      ref={panZoom.rootRef}
       data-theme={theme}
       data-draw-mode={drawMode ? 'true' : undefined}
       data-laser-mode={laserMode ? 'true' : undefined}
@@ -706,20 +469,8 @@ export default function CsvReader({
             }
             ref={docColRef}
           >
-            <div
-              ref={viewportRef}
-              className={viewportClassName}
-              onPointerDown={handleViewportPointerDown}
-              onPointerMove={handleViewportPointerMove}
-              onPointerUp={endPan}
-              onPointerCancel={endPan}
-              onContextMenu={(event) => {
-                if (event.button === 1) {
-                  event.preventDefault()
-                }
-              }}
-            >
-              <div className="csv-sheet-layer" ref={sheetRef} style={sheetStyle}>
+            <div {...panZoom.viewportProps}>
+              <div {...panZoom.sheetProps}>
                 {!hasData ? (
                   <article className="paper-scroll csv-paper">
                     <h1>Empty spreadsheet</h1>

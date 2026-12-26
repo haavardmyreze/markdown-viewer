@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react'
-import type { Dispatch, RefObject, SetStateAction } from 'react'
+import type { RefObject } from 'react'
 import { isEditableKeyboardTarget } from '../readerConfig'
 import { clampCanvasZoom, scrubSignedDragDistance, scrubZoomMultiplier } from './canvasZoom'
-import { zoomAtPoint, type CsvViewportState } from '../csv/csvViewport'
+import { type PanZoomState, zoomAtPoint } from './panZoom'
 
 type ScrubSession = {
   pointerId: number
@@ -13,11 +13,13 @@ type ScrubSession = {
 
 export function useCanvasZoomScrub(
   viewportRef: RefObject<HTMLElement | null>,
-  setViewport: Dispatch<SetStateAction<CsvViewportState>>,
-  clampViewportPan: (next: CsvViewportState) => CsvViewportState,
+  viewport: PanZoomState,
+  move: (change: (current: PanZoomState) => PanZoomState) => void,
   enabled: boolean,
 ) {
   const zKeyRef = useRef(false)
+  const zoomRef = useRef(viewport.zoom)
+  zoomRef.current = viewport.zoom
   const scrubRef = useRef<ScrubSession | null>(null)
 
   useEffect(() => {
@@ -76,15 +78,12 @@ export function useCanvasZoomScrub(
       event.preventDefault()
       event.stopPropagation()
 
-      setViewport((current) => {
-        scrubRef.current = {
-          pointerId: event.pointerId,
-          startZoom: current.zoom,
-          pivotX: event.clientX,
-          pivotY: event.clientY,
-        }
-        return current
-      })
+      scrubRef.current = {
+        pointerId: event.pointerId,
+        startZoom: zoomRef.current,
+        pivotX: event.clientX,
+        pivotY: event.clientY,
+      }
 
       document.body.classList.add('canvas-zoom-scrub-dragging')
       viewportElement.setPointerCapture(event.pointerId)
@@ -109,17 +108,15 @@ export function useCanvasZoomScrub(
       const nextZoom = clampCanvasZoom(scrub.startZoom * scrubZoomMultiplier(signedDistance))
       const viewportRect = viewportElement.getBoundingClientRect()
 
-      setViewport((current) =>
-        clampViewportPan(
-          zoomAtPoint(
-            current.panX,
-            current.panY,
-            current.zoom,
-            nextZoom,
-            scrub.pivotX,
-            scrub.pivotY,
-            viewportRect,
-          ),
+      move((current) =>
+        zoomAtPoint(
+          current.panX,
+          current.panY,
+          current.zoom,
+          nextZoom,
+          scrub.pivotX,
+          scrub.pivotY,
+          viewportRect,
         ),
       )
     }
@@ -157,5 +154,5 @@ export function useCanvasZoomScrub(
       setScrubReady(false)
       endScrub()
     }
-  }, [clampViewportPan, enabled, setViewport, viewportRef])
+  }, [enabled, move, viewportRef])
 }

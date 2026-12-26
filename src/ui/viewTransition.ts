@@ -21,14 +21,19 @@ export function withViewTransition(
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 
   const doc = document as Document & {
-    startViewTransition?: (callback: () => void) => PendingViewTransition
+    startViewTransition?: (
+      callback: () => void,
+    ) => PendingViewTransition & { ready: Promise<void> }
   }
 
   if (!reducedMotion && typeof doc.startViewTransition === 'function') {
-    return doc.startViewTransition(() => {
+    const transition = doc.startViewTransition(() => {
       flushSync(apply)
       onApplied?.()
     })
+    // Rejects when a newer transition takes over, which needs no handling.
+    transition.ready.catch(() => {})
+    return transition
   }
 
   apply()

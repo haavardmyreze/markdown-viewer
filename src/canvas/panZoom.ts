@@ -1,7 +1,9 @@
-import { clampPageZoom, stepPageZoom } from '../readerConfig'
-import { clampCanvasZoom, stepCanvasZoom } from '../canvas/canvasZoom'
+// The arithmetic behind a sheet that is panned and zoomed inside a viewport.
 
-export type CsvViewportState = {
+import { clampPageZoom, stepPageZoom } from '../readerConfig'
+import { clampCanvasZoom, nextCanvasWheelZoom, stepCanvasZoom } from './canvasZoom'
+
+export type PanZoomState = {
   panX: number
   panY: number
   zoom: number
@@ -76,7 +78,7 @@ export function fitSheetInViewport(
   viewportWidth: number,
   viewportHeight: number,
   padding = 40,
-): CsvViewportState {
+): PanZoomState {
   if (sheetWidth <= 0 || sheetHeight <= 0 || viewportWidth <= 0 || viewportHeight <= 0) {
     return { panX: 0, panY: 0, zoom: 1 }
   }
@@ -104,7 +106,7 @@ export function fitCanvasSheetInViewport(
   viewportHeight: number,
   padding = 40,
   maxZoom = Number.POSITIVE_INFINITY,
-): CsvViewportState {
+): PanZoomState {
   if (sheetWidth <= 0 || sheetHeight <= 0 || viewportWidth <= 0 || viewportHeight <= 0) {
     return { panX: 0, panY: 0, zoom: 1 }
   }
@@ -120,30 +122,43 @@ export function fitCanvasSheetInViewport(
   }
 }
 
-export function stepZoomAtViewportCenter(
-  state: CsvViewportState,
-  direction: 'in' | 'out',
-  viewportRect: DOMRect,
-) {
-  const nextZoom = stepPageZoom(state.zoom, direction)
-  const centerX = viewportRect.left + viewportRect.width / 2
-  const centerY = viewportRect.top + viewportRect.height / 2
-  return zoomAtPoint(state.panX, state.panY, state.zoom, nextZoom, centerX, centerY, viewportRect)
+/** How a kind of sheet zooms. */
+export type ZoomBehavior = {
+  step: (zoom: number, direction: 'in' | 'out') => number
+  wheel: (zoom: number, deltaY: number) => number
+  fit: (sheet: HTMLElement, viewport: HTMLElement) => PanZoomState
+  /** Least space above and to the left of the sheet at 100%. */
+  margin: number
 }
 
-export function stepCanvasZoomAtViewportCenter(
-  state: CsvViewportState,
-  direction: 'in' | 'out',
-  viewportRect: DOMRect,
-) {
-  const nextZoom = stepCanvasZoom(state.zoom, direction)
-  const centerX = viewportRect.left + viewportRect.width / 2
-  const centerY = viewportRect.top + viewportRect.height / 2
-  return zoomAtPoint(state.panX, state.panY, state.zoom, nextZoom, centerX, centerY, viewportRect)
+/** In the steps pages use, never too small to read. */
+export const PAGE_ZOOM: ZoomBehavior = {
+  step: stepPageZoom,
+  wheel: (zoom, deltaY) => clampPageZoom(zoom + (deltaY > 0 ? -0.08 : 0.08)),
+  fit: (sheet, viewport) =>
+    fitSheetInViewport(
+      sheet.offsetWidth,
+      sheet.offsetHeight,
+      viewport.clientWidth,
+      viewport.clientHeight,
+    ),
+  margin: 40,
 }
 
-export function wheelZoomDelta(deltaY: number) {
-  return deltaY > 0 ? -0.08 : 0.08
+/** Smooth and far-reaching, for pictures. */
+export const CANVAS_ZOOM: ZoomBehavior = {
+  step: stepCanvasZoom,
+  wheel: nextCanvasWheelZoom,
+  fit: (sheet, viewport) =>
+    fitCanvasSheetInViewport(
+      sheet.offsetWidth,
+      sheet.offsetHeight,
+      viewport.clientWidth,
+      viewport.clientHeight,
+      40,
+      1,
+    ),
+  margin: Number.NEGATIVE_INFINITY,
 }
 
 /**

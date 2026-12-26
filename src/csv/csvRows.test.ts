@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildCsvDocumentIndex } from './csvDocument'
 import { CSV_ROW_HEIGHT, csvColumnWidths, isWindowedCsv, visibleCsvRows } from './csvRows'
-import { fitSheetInViewport } from './csvViewport'
+import { fitSheetInViewport } from '../canvas/panZoom'
 
 describe('large sheets', () => {
   it('reads far more rows than fit in one function call', () => {
