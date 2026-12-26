@@ -1,0 +1,75 @@
+/* ================================================================== *
+ * Phones — the paper metaphor yields to a fluid column: no fixed page
+ * width, no zoom, no clipped edges.
+ * ================================================================== */
+@media (max-width: 700px) {
+  .paper-scroll,
+  .paper-page {
+    width: 100%;
+    min-height: auto;
+    padding: clamp(1.1rem, 5vw, 1.75rem);
+    zoom: 1;
+  }
+
+  .reader-canvas {
+    padding-top: 1rem;
+  }
+
+  .app-topbar {
+    gap: 0.5rem;
+    padding-inline: 0.5rem;
+  }
+
+  .topbar-lead {
+    gap: 0.45rem;
+  }
+
+  .topbar-lead .topbar-divider {
+    display: none;
+  }
+
+  .controls,
+  .controls-actions {
+    gap: 0.2rem;
+  }
+
+  .search-panel,
+  .assistant-panel {
+    left: var(--gutter);
+    width: auto;
+  }
+}
+
+.app-notice {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 10px 12px 10px 16px;
+  transform: translateX(-50%);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-raised);
+  color: var(--ink);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 18%);
+  font-size: 0.875rem;
+}
+
+.app-notice button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.reader-error-detail {
+  max-width: 60ch;
+  opacity: 0.7;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}

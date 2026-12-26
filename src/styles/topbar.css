@@ -1,0 +1,162 @@
+/* ================================================================== *
+ * Chrome header — Craft-style floating pill shared by home + reader.
+ * Lives OUTSIDE the themed canvas, so it never changes with the theme.
+ * ================================================================== */
+.topbar-shell {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding: var(--topbar-shell-pad) var(--gutter);
+  pointer-events: none;
+}
+
+.topbar-shell > .app-topbar {
+  pointer-events: auto;
+}
+
+/* On Home, .app-topbar sits inside .home-topbar-row (title + pill share a
+   row), so it's a grandchild of .topbar-shell, not the direct child the
+   rule above targets — without this, the shell's pointer-events: none
+   inherits straight through and the whole row (title, settings button)
+   goes dead. */
+.topbar-shell > .home-topbar-row {
+  pointer-events: auto;
+}
+
+.app-topbar {
+  max-width: min(var(--reader-max), calc(100vw - 2 * var(--gutter) - 1rem));
+  margin: 0 auto;
+  height: var(--topbar-pill-h);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-inline: 0.9rem 1rem;
+  background: color-mix(in srgb, var(--surface) 52%, transparent);
+  backdrop-filter: blur(24px) saturate(1.25);
+  border: 0.5px solid color-mix(in srgb, var(--line-strong) 38%, transparent);
+  border-radius: 999px;
+  box-shadow: var(--shadow-overlay);
+}
+
+.home-topbar-row {
+  max-width: var(--home-max);
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+}
+
+.home-topbar-row .app-topbar {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: var(--topbar-pill-h);
+  max-width: none;
+  margin: 0;
+  padding-inline: 0.65rem;
+  justify-content: center;
+}
+
+.reader-topbar-shell .app-topbar {
+  max-width: min(var(--reader-max), calc(100vw - 2 * var(--gutter) - 1rem));
+}
+
+.topbar-lead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.topbar-divider {
+  width: 1px;
+  height: 1.15rem;
+  background: var(--line-strong);
+  flex: 0 0 auto;
+}
+
+.doc-name {
+  font-family: var(--font-ui);
+  color: var(--ink-soft);
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.ghost-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: 500;
+  color: var(--ink-soft);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  padding: 0.4rem 0.6rem;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.ghost-button:hover {
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+
+.ghost-button svg {
+  flex: 0 0 auto;
+}
+
+.home-link {
+  flex: 0 0 auto;
+  margin-inline-start: -0.35rem;
+}
+
+.controls {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  justify-content: flex-end;
+  flex: 0 0 auto;
+}
+
+.controls-actions {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.icon-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-soft);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.icon-button:hover {
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+
+.icon-button.active {
+  color: var(--room-accent);
+  background: color-mix(in srgb, var(--room-accent) 12%, transparent);
+  border-color: transparent;
+}

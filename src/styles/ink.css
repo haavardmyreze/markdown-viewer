@@ -1,0 +1,30 @@
+/* ================================================================== *
+ * Ephemeral draw overlay (presentation ink)
+ * ================================================================== */
+.ink-overlay-canvas {
+  position: fixed;
+  top: var(--topbar-total);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: calc(100vh - var(--topbar-total));
+  z-index: 20;
+  touch-action: none;
+  cursor: crosshair;
+  pointer-events: auto;
+}
+
+.reader-root[data-draw-mode='true'] {
+  touch-action: none;
+  overscroll-behavior: none;
+}
+
+.reader-root[data-draw-mode='true'] .reader-canvas,
+.reader-root[data-draw-mode='true'] .doc-stage,
+.reader-root[data-draw-mode='true'] .doc-col,
+.reader-root[data-draw-mode='true'] .csv-viewport,
+.reader-root[data-draw-mode='true'] .csv-sheet-layer {
+  pointer-events: none;
+  user-select: none;
+}

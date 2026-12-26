@@ -1,0 +1,72 @@
+/* ================================================================== *
+ * Link previews — follow a reference without losing your place
+ * ================================================================== */
+.link-preview {
+  position: fixed;
+  z-index: 65;
+  width: min(380px, calc(100vw - 2rem));
+  max-height: 260px;
+  overflow: hidden;
+  background: var(--paper);
+  border: 0.5px solid var(--ui-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-overlay);
+  pointer-events: none;
+}
+
+.link-preview-above {
+  transform: translateY(-100%);
+}
+
+.link-preview-body {
+  padding: 0.9rem 1.05rem;
+  font-family: var(--font-body);
+  font-size: var(--text-md);
+  line-height: 1.55;
+  color: var(--content-ink-soft);
+}
+
+.link-preview-body h1,
+.link-preview-body h2,
+.link-preview-body h3,
+.link-preview-body h4 {
+  margin: 0 0 0.45rem;
+  font-family: var(--font-display);
+  font-size: var(--text-base);
+  color: var(--content-heading);
+}
+
+.link-preview-body p,
+.link-preview-body li {
+  margin: 0 0 0.5rem;
+}
+
+.link-preview-body pre {
+  background: var(--content-code-bg);
+  border: 1px solid var(--content-line);
+  border-radius: 6px;
+  padding: 0.6rem;
+  font-size: var(--text-sm);
+  overflow: hidden;
+}
+
+.link-preview-body code {
+  font-family: var(--font-mono);
+}
+
+.link-preview-body img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Fade the bottom edge so truncation reads as "there's more". */
+.link-preview::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.4rem;
+  background: linear-gradient(to bottom, transparent, var(--paper));
+  pointer-events: none;
+}

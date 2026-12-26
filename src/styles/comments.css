@@ -1,0 +1,385 @@
+/* ================================================================== *
+ * Document comments
+ * ================================================================== */
+.comment-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.1rem;
+  height: 1.1rem;
+  padding: 0 0.28rem;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--surface);
+  font-family: var(--font-ui);
+  font-size: 0.62rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* On topbar icon buttons the count sits as a small corner badge. */
+.controls .icon-button .comment-count-badge {
+  position: absolute;
+  top: -0.3rem;
+  right: -0.3rem;
+  min-width: 1rem;
+  height: 1rem;
+  font-size: 0.58rem;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+.ghost-button.active {
+  background: color-mix(in srgb, var(--surface-raised) 72%, transparent);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+/* One comment can span inline markup and several blocks, so it paints as a run
+   of marks. Only the ends of a run get padding, rounding and a side edge —
+   the run has to read as a single continuous highlight. */
+.paper-scroll mark.comment-highlight,
+.paper-page mark.comment-highlight,
+.paper-card mark.comment-highlight {
+  --comment-ring: color-mix(in srgb, var(--highlight-strong) 28%, transparent);
+  background: color-mix(in srgb, var(--highlight) 58%, var(--content-highlight));
+  color: inherit;
+  padding: 0.05em 0;
+  border-radius: 0;
+  cursor: pointer;
+  transition: background 140ms ease, box-shadow 140ms ease;
+}
+
+.paper-scroll mark.comment-highlight[data-comment-edge~='start'],
+.paper-page mark.comment-highlight[data-comment-edge~='start'],
+.paper-card mark.comment-highlight[data-comment-edge~='start'] {
+  padding-left: 0.15em;
+  border-start-start-radius: 3px;
+  border-end-start-radius: 3px;
+}
+
+.paper-scroll mark.comment-highlight[data-comment-edge~='end'],
+.paper-page mark.comment-highlight[data-comment-edge~='end'],
+.paper-card mark.comment-highlight[data-comment-edge~='end'] {
+  padding-right: 0.15em;
+  border-start-end-radius: 3px;
+  border-end-end-radius: 3px;
+}
+
+.paper-scroll mark.comment-highlight.peer-hover,
+.paper-page mark.comment-highlight.peer-hover,
+.paper-card mark.comment-highlight.peer-hover,
+.paper-scroll mark.comment-highlight.active,
+.paper-page mark.comment-highlight.active,
+.paper-card mark.comment-highlight.active {
+  background: color-mix(in srgb, var(--highlight) 82%, var(--content-highlight));
+  box-shadow: 0 -2px 0 var(--comment-ring), 0 2px 0 var(--comment-ring);
+}
+
+.paper-scroll mark.comment-highlight.peer-hover[data-comment-edge~='start'],
+.paper-page mark.comment-highlight.peer-hover[data-comment-edge~='start'],
+.paper-card mark.comment-highlight.peer-hover[data-comment-edge~='start'],
+.paper-scroll mark.comment-highlight.active[data-comment-edge~='start'],
+.paper-page mark.comment-highlight.active[data-comment-edge~='start'],
+.paper-card mark.comment-highlight.active[data-comment-edge~='start'] {
+  box-shadow: 0 -2px 0 var(--comment-ring), 0 2px 0 var(--comment-ring),
+    -2px 0 0 var(--comment-ring);
+}
+
+.paper-scroll mark.comment-highlight.peer-hover[data-comment-edge~='end'],
+.paper-page mark.comment-highlight.peer-hover[data-comment-edge~='end'],
+.paper-card mark.comment-highlight.peer-hover[data-comment-edge~='end'],
+.paper-scroll mark.comment-highlight.active[data-comment-edge~='end'],
+.paper-page mark.comment-highlight.active[data-comment-edge~='end'],
+.paper-card mark.comment-highlight.active[data-comment-edge~='end'] {
+  box-shadow: 0 -2px 0 var(--comment-ring), 0 2px 0 var(--comment-ring),
+    2px 0 0 var(--comment-ring);
+}
+
+.paper-scroll mark.comment-highlight.peer-hover[data-comment-edge='start end'],
+.paper-page mark.comment-highlight.peer-hover[data-comment-edge='start end'],
+.paper-card mark.comment-highlight.peer-hover[data-comment-edge='start end'],
+.paper-scroll mark.comment-highlight.active[data-comment-edge='start end'],
+.paper-page mark.comment-highlight.active[data-comment-edge='start end'],
+.paper-card mark.comment-highlight.active[data-comment-edge='start end'] {
+  box-shadow: 0 0 0 2px var(--comment-ring);
+}
+
+.comment-connectors-fixed {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 44;
+  overflow: visible;
+}
+
+.comment-connectors-fixed path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--highlight-strong) 55%, var(--line-strong));
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.comment-connectors-fixed path.active {
+  stroke: color-mix(in srgb, var(--highlight-strong) 88%, var(--ink));
+  stroke-width: 2;
+}
+
+.comment-rail-fixed {
+  position: fixed;
+  top: calc(var(--topbar-total) + 0.75rem);
+  right: var(--gutter);
+  bottom: 0.75rem;
+  width: var(--comment-rail-w);
+  pointer-events: none;
+  z-index: 45;
+}
+
+/* The rail is fixed, so it would sit ON TOP of a wide document. Comment mode
+   hands the rail's column back to the layout: the stage centres what is left,
+   which slides the paper left into the empty space rather than under the rail.
+   Only if that space is narrower than the paper does the paper give up width.
+   Not below 620px — there the rail is a bottom sheet, not a right rail.
+   Deliberately untransitioned: animating padding relayouts the whole document
+   every frame, and these documents get long. */
+@media (min-width: 621px) {
+  .reader-canvas[data-comment-mode='true'] .doc-stage {
+    padding-right: var(--comment-rail-reserve);
+  }
+}
+
+.comment-rail-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  pointer-events: none;
+}
+
+.comment-rail-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 0.62rem;
+  padding-right: 0.1rem;
+  pointer-events: auto;
+  scrollbar-gutter: stable;
+}
+
+.comment-rail-scroll::-webkit-scrollbar {
+  width: 0.45rem;
+}
+
+.comment-rail-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--line-strong) 70%, transparent);
+}
+
+.comments-rail-hint {
+  position: relative;
+  top: auto;
+  right: auto;
+  width: 100%;
+  margin: 0;
+  padding: 0.65rem 0.75rem;
+  border: 1px dashed color-mix(in srgb, var(--line-strong) 80%, transparent);
+  border-radius: var(--radius-control);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--muted);
+  pointer-events: auto;
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+.comment-rail-card {
+  position: relative;
+  right: auto;
+  width: 100%;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.7rem 0.75rem;
+  border: 0.5px solid color-mix(in srgb, var(--line-strong) 70%, transparent);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(16px);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.comment-rail-card.active,
+.comment-rail-card.draft {
+  border-color: color-mix(in srgb, var(--highlight-strong) 55%, var(--line-strong));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--highlight-strong) 20%, transparent);
+}
+
+.comment-rail-close {
+  position: relative;
+  right: auto;
+  bottom: auto;
+  flex-shrink: 0;
+  margin-top: 0.55rem;
+  width: 100%;
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink-soft);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(12px);
+  cursor: pointer;
+  padding: 0.42rem 0.9rem;
+  pointer-events: auto;
+}
+
+.comment-rail-close:hover {
+  color: var(--ink);
+}
+
+.comment-compose-quote {
+  margin: 0 0 0.55rem;
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.comment-compose-input {
+  width: 100%;
+  resize: vertical;
+  min-height: 4.5rem;
+  padding: 0.65rem 0.7rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--bg) 45%, transparent);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.comment-compose-input:focus {
+  outline: 2px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  outline-offset: 1px;
+}
+
+.comment-compose-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.45rem;
+  margin-top: 0.55rem;
+}
+
+.comment-primary-button {
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  padding: 0.42rem 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  border-radius: var(--radius-control);
+  background: var(--ink);
+  color: var(--surface);
+  cursor: pointer;
+}
+
+.comment-primary-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.comment-card-quote {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.comment-card-body {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  line-height: 1.55;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+}
+
+.comment-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.comment-card-meta time {
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.comment-card-actions {
+  display: flex;
+  gap: 0.2rem;
+}
+
+.comment-action {
+  font-size: var(--text-sm);
+  padding: 0.2rem 0.45rem;
+}
+
+.comment-action.danger {
+  color: var(--status-danger);
+}
+
+@media (max-width: 620px) {
+  .assistant-toggle span {
+    display: none;
+  }
+
+  .comment-connectors-fixed {
+    display: none;
+  }
+
+  .comment-rail-fixed {
+    left: var(--gutter);
+    right: var(--gutter);
+    width: auto;
+    top: auto;
+    bottom: 0.75rem;
+    max-height: min(72vh, calc(100vh - var(--topbar-total) - 1rem));
+  }
+
+  .comment-rail-card,
+  .comments-rail-hint {
+    width: 100%;
+  }
+
+  .assistant-panel {
+    left: var(--gutter);
+    right: var(--gutter);
+    width: auto;
+  }
+
+  .search-panel {
+    left: var(--gutter);
+    right: var(--gutter);
+    width: auto;
+    max-height: min(72vh, calc(100vh - var(--topbar-total) - 1rem));
+  }
+}

@@ -1,0 +1,229 @@
+.pdf-loading-shell {
+  display: grid;
+  place-items: center;
+  min-height: calc(100vh - var(--topbar-total));
+  padding: 2rem;
+  text-align: center;
+}
+
+/* A page zoomed past the window scrolls sideways with it; clipping it here
+   would leave the margins of the page unreachable. */
+.reader-canvas-pdf {
+  overflow: visible;
+  min-width: calc(var(--pdf-stack-width, 0px) + 2 * var(--gutter));
+}
+
+@media (min-width: 621px) {
+  .reader-canvas-pdf[data-comment-mode='true'] {
+    min-width: calc(
+      var(--pdf-stack-width, 0px) + 2 * var(--gutter) + var(--comment-rail-reserve)
+    );
+  }
+}
+
+.pdf-doc-col {
+  align-items: center;
+}
+
+/* Sized from the page geometry; only the pages near the viewport exist. */
+.pdf-page-stack {
+  position: relative;
+  flex: none;
+  scroll-margin-top: calc(var(--topbar-total) + 0.75rem);
+}
+
+.pdf-page {
+  position: absolute;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px var(--ui-border),
+    var(--shadow-paper);
+  overflow: clip;
+}
+
+.pdf-page-raster {
+  position: absolute;
+  inset: 0;
+}
+
+.pdf-page-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.pdf-link {
+  position: absolute;
+  z-index: 2;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  cursor: pointer;
+}
+
+.pdf-link:hover,
+.pdf-link:focus-visible {
+  background: rgb(59 130 246 / 0.16);
+}
+
+.comment-mode .pdf-link,
+.reader-root[data-draw-mode] .pdf-link {
+  pointer-events: none;
+}
+
+.pdf-page-control {
+  position: fixed;
+  left: 50%;
+  bottom: 1rem;
+  z-index: 40;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.35rem;
+  border: 0.5px solid color-mix(in srgb, var(--line-strong) 45%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  backdrop-filter: blur(20px) saturate(1.2);
+  box-shadow: var(--shadow-overlay);
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-page-control button {
+  width: 1.7rem;
+  height: 1.7rem;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink);
+  font-size: var(--text-base);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.pdf-page-control button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+
+.pdf-page-control button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.pdf-page-control input {
+  box-sizing: content-box;
+  padding: 0.15rem 0.2rem;
+  border: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink);
+  font: inherit;
+  text-align: center;
+}
+
+.pdf-password-form {
+  display: grid;
+  justify-items: center;
+  gap: 0.75rem;
+}
+
+.pdf-password-form input {
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.pdf-text-layer {
+  position: absolute;
+  inset: 0;
+  /* clip, not hidden: scrollIntoView would scroll a hidden box and slide the
+     text off the page it belongs to. */
+  overflow: clip;
+  line-height: 1;
+  color: transparent;
+  user-select: text;
+  pointer-events: auto;
+  z-index: 1;
+  /* pdf.js's TextLayer sets --font-height/--scale-x per span and expects
+     these to turn them into the actual font-size/transform (see pdf.js's
+     own web/pdf_viewer.css) — without this, every span renders at the
+     browser's default font-size, so selection/search highlight boxes land
+     at the wrong size and position relative to the visible glyphs. */
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+  /* pdf.js emits one span per glyph run, and adjacent runs routinely
+     overlap by several px (kerning). A translucent highlight on each span
+     would then double-paint the overlap, visibly darker there than the
+     rest of the same highlight. isolation:isolate + opacity here means the
+     (solid, lighten-blended) spans below flatten into one idempotent layer
+     first, and this opacity fades that single flattened layer uniformly —
+     so overlaps disappear but the tint still reads correctly against any
+     page color, light or dark. */
+  isolation: isolate;
+  opacity: 0.45;
+}
+
+.pdf-text-layer > span,
+.pdf-text-layer > br {
+  position: absolute;
+  white-space: pre;
+  transform-origin: 0 0;
+  color: transparent;
+  user-select: text;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+/* Solid (not translucent) + lighten: within the isolated/opacity layer above,
+   this makes overlapping same-colored spans idempotent (lighten of a color
+   with itself is itself) instead of compounding darker. The .pdf-text-layer
+   opacity is what actually makes these read as a tint against the page. */
+.pdf-text-layer ::selection {
+  background: #f5d76e;
+  color: transparent;
+  mix-blend-mode: lighten;
+}
+
+.pdf-text-layer span.pdf-search-hit {
+  background: #f5d76e;
+  mix-blend-mode: lighten;
+  border-radius: 2px;
+}
+
+.pdf-text-layer span.pdf-comment-hit {
+  background: #7eb6ff;
+  mix-blend-mode: lighten;
+  border-radius: 2px;
+}
+
+.pdf-text-layer span.pdf-comment-hit-active {
+  background: #f5d76e;
+  mix-blend-mode: lighten;
+  border-radius: 2px;
+}
+
+.pdf-fit-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+}
+
+.pdf-page-error {
+  margin: 0;
+  padding: 1rem;
+  color: var(--content-muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+}

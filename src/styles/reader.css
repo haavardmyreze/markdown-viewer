@@ -1,0 +1,231 @@
+/* ================================================================== *
+ * Reader — the themed document reading section.
+ * ================================================================== */
+.reader-root {
+  position: relative;
+  width: 100%;
+}
+
+.reader-root[data-theme] {
+  min-height: 100vh;
+  background: var(--bg);
+}
+
+.reader-canvas {
+  position: relative;
+  background: var(--bg);
+  color: var(--content-ink-soft);
+  min-height: calc(100vh - var(--topbar-total));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: clamp(1.5rem, 3vw, 2.75rem) var(--gutter) 5rem;
+  overflow: clip;
+  /* view-transition-name is NOT set here — App.tsx's navigate() applies it
+     inline, only for the transition that opens a document, and clears it
+     the instant that transition finishes. A name that lived here
+     permanently made every later transition (theme switch, going back)
+     re-snapshot the whole — possibly very long — document. */
+}
+
+/* Card → document morph: cover-fit both snapshots so neither stretches.
+   Inert until App.tsx names an element 'open-doc' for one transition. */
+::view-transition-old(open-doc),
+::view-transition-new(open-doc) {
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+::view-transition-group(open-doc) {
+  animation-duration: 300ms;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.doc-stage {
+  grid-column: 1;
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+
+.doc-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+
+.doc-col.comment-mode {
+  user-select: text;
+}
+.search-panel {
+  position: fixed;
+  top: calc(var(--topbar-total) + 0.8rem);
+  right: var(--gutter);
+  width: clamp(18rem, 21vw, 24rem);
+  max-height: calc(100vh - var(--topbar-total) - 1.6rem);
+  z-index: 46;
+  display: flex;
+  flex-direction: column;
+}
+
+.search-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.7rem 0.8rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--line-strong) 42%, transparent);
+}
+
+.search-panel-header h2 {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--muted);
+}
+
+.search-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.7rem 0.8rem 0.8rem;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.search-panel-input-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.search-panel-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--line-strong) 62%, transparent);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--bg) 45%, transparent);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  padding: 0.55rem 0.68rem;
+}
+
+.search-panel-input::placeholder {
+  color: var(--muted);
+}
+
+.search-panel-input:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--ink) 40%, var(--line-strong));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--surface-raised) 70%, transparent);
+}
+
+.search-panel-clear {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  padding: 0.2rem 0.1rem;
+}
+
+.search-panel-clear:hover {
+  color: var(--ink);
+}
+
+.search-panel-hint {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.search-results {
+  overflow-y: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding-right: 0.1rem;
+  scrollbar-width: thin;
+}
+
+.search-result {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  width: 100%;
+  padding: 0.55rem 0.6rem;
+  border: 1px solid color-mix(in srgb, var(--line-strong) 46%, transparent);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.search-result:hover {
+  border-color: color-mix(in srgb, var(--ink-soft) 36%, var(--line-strong));
+  background: var(--surface-raised);
+}
+
+.search-result.search-l1,
+.search-result.search-l2,
+.search-result.search-l3 {
+  opacity: 1;
+}
+
+.search-result-title {
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.search-result-reason {
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.search-result-snippet {
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.search-result mark,
+.search-result-title mark,
+.search-result-snippet mark {
+  background: color-mix(in srgb, var(--highlight) 48%, transparent);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0.01em 0.12em;
+}
+
+.search-flash-highlight {
+  background: color-mix(in srgb, var(--highlight) 78%, var(--content-highlight));
+  color: inherit;
+  border-radius: 3px;
+  padding: 0.02em 0.15em;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--highlight-strong) 40%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--highlight) 20%, transparent);
+}

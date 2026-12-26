@@ -1,0 +1,200 @@
+.csv-doc-col {
+  flex: 1;
+  align-items: stretch;
+  height: 100%;
+  min-height: 0;
+}
+
+.reader-root[data-theme] {
+  min-height: 100vh;
+  background: var(--bg);
+}
+
+.reader-root.reader-root-pan {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.reader-root.reader-root-pan .reader-topbar-shell {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+}
+
+.reader-root.reader-root-pan .reader-canvas-csv,
+.reader-root.reader-root-pan .reader-canvas-image {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.reader-root.reader-root-pan .reader-canvas-csv .csv-stage,
+.reader-root.reader-root-pan .reader-canvas-image .csv-stage,
+.reader-root.reader-root-pan .reader-canvas-csv .csv-doc-col,
+.reader-root.reader-root-pan .reader-canvas-image .csv-doc-col,
+.reader-root.reader-root-pan .reader-canvas-csv .csv-viewport,
+.reader-root.reader-root-pan .reader-canvas-image .csv-viewport {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  width: 100%;
+}
+
+.reader-root.reader-root-pan .reader-canvas-csv .doc-col,
+.reader-root.reader-root-pan .reader-canvas-image .doc-col {
+  align-items: stretch;
+}
+
+.reader-root.reader-root-pan .reader-canvas-csv .csv-viewport,
+.reader-root.reader-root-pan .reader-canvas-image .csv-viewport {
+  min-height: 0;
+}
+
+.reader-root.reader-root-pan .ink-overlay-canvas {
+  top: 0;
+  height: 100vh;
+}
+
+.csv-stage {
+  grid-column: 1;
+  flex: 1;
+  align-self: stretch;
+  min-height: calc(100vh - var(--topbar-total) - 1rem);
+  width: 100%;
+  align-items: stretch;
+}
+
+.csv-viewport {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: calc(100vh - var(--topbar-total) - 1rem);
+  overflow: hidden;
+  touch-action: none;
+  background: var(--bg);
+}
+
+.csv-viewport-panning {
+  cursor: grabbing;
+}
+
+.csv-sheet-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.paper-scroll.csv-paper {
+  width: max-content;
+  max-width: none;
+  padding: var(--page-padding, 22mm 18mm);
+}
+
+.csv-meta-bar {
+  margin: 0 0 1rem;
+  color: var(--content-muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+}
+
+.csv-table {
+  width: max-content;
+  min-width: 100%;
+}
+
+.csv-table td {
+  font-family: var(--font-body);
+  font-size: 0.96rem;
+  color: var(--content-ink-soft);
+  white-space: nowrap;
+}
+
+/* A large sheet is drawn a part at a time, which takes rows of one height and
+   columns of a set width (see csvRows.ts). */
+.csv-table.csv-table-windowed {
+  table-layout: fixed;
+  min-width: 0;
+}
+
+.csv-table.csv-table-windowed tbody tr {
+  height: 38px;
+}
+
+.csv-table.csv-table-windowed :is(th, td) {
+  overflow: hidden;
+  padding-block: 0;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.csv-table.csv-table-wrap td.csv-cell-wrap,
+.csv-table.csv-table-wrap th.csv-cell-wrap {
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  max-width: 32ch;
+  min-width: 10ch;
+  vertical-align: top;
+}
+
+.csv-row-number-header,
+.csv-row-number {
+  min-width: 2.75rem;
+  text-align: right;
+  color: var(--content-muted);
+  font-family: var(--font-ui);
+  font-size: 0.82rem;
+  font-weight: 500;
+  background: var(--content-table-head);
+}
+
+.csv-cell-hit {
+  background: color-mix(in srgb, #f5d76e 72%, transparent);
+}
+
+.csv-cell-active {
+  outline: 2px solid color-mix(in srgb, var(--room-accent) 70%, white);
+  outline-offset: -2px;
+}
+
+.csv-table td.csv-comment-hit {
+  background: color-mix(in srgb, #7eb6ff 48%, transparent);
+}
+
+.csv-table td.csv-comment-hit-active {
+  background: color-mix(in srgb, #f5d76e 78%, transparent);
+}
+
+.csv-parse-warnings {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--content-line);
+  color: var(--content-muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+}
+
+.csv-parse-warnings p {
+  margin: 0 0 0.5rem;
+}
+
+.csv-parse-warnings ul {
+  margin: 0;
+  padding-left: 1.2rem;
+}

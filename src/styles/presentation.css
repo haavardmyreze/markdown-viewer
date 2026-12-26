@@ -1,0 +1,127 @@
+.reader-root[data-draw-mode='true'] .topbar-shell,
+.reader-root[data-draw-mode='true'] .topbar-shell *,
+.reader-root[data-draw-mode='true'] .present-toolbar-shell,
+.reader-root[data-draw-mode='true'] .present-toolbar-shell * {
+  pointer-events: auto;
+}
+
+.reader-root[data-laser-mode='true'] .topbar-shell,
+.reader-root[data-laser-mode='true'] .topbar-shell *,
+.reader-root[data-laser-mode='true'] .present-toolbar-shell,
+.reader-root[data-laser-mode='true'] .present-toolbar-shell * {
+  pointer-events: auto;
+}
+
+body.laser-pointer-active {
+  cursor: none !important;
+}
+
+.reader-root[data-laser-mode='true'] .topbar-shell,
+.reader-root[data-laser-mode='true'] .present-toolbar-shell {
+  cursor: auto !important;
+}
+
+.laser-overlay-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  width: 100%;
+  height: 100vh;
+  pointer-events: none;
+}
+
+/* ================================================================== *
+ * Presentation cluster — one floating pill, bottom center, shared by
+ * laser and draw so the controls never jump between modes.
+ * ================================================================== */
+.present-toolbar-shell {
+  position: fixed;
+  bottom: 1.4rem;
+  left: 0;
+  right: 0;
+  z-index: 45;
+  padding: 0 var(--gutter);
+  pointer-events: none;
+  display: flex;
+  justify-content: center;
+  animation: present-toolbar-in 200ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@keyframes present-toolbar-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.6rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.present-toolbar {
+  width: auto;
+  min-height: var(--topbar-pill-h);
+  padding-inline: var(--space-2);
+  gap: var(--space-2);
+}
+
+.present-toolbar-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.present-tool-button {
+  flex: 0 0 auto;
+}
+
+.present-toolbar .present-clear-button {
+  color: var(--ink-soft);
+  flex: 0 0 auto;
+}
+
+.present-toolbar .present-clear-button:hover {
+  color: var(--ink);
+  background: var(--surface-raised);
+}
+
+.present-toolbar-colors {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.draw-color-swatch {
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 999px;
+  border: 2px solid color-mix(in srgb, var(--line-strong) 70%, transparent);
+  background: var(--swatch-color);
+  cursor: pointer;
+  padding: 0;
+  flex: 0 0 auto;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.draw-color-swatch.active {
+  transform: scale(1.08);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--surface) 80%, transparent),
+    0 0 0 3px var(--swatch-color);
+}
+
+.ink-overlay-interactive {
+  pointer-events: auto;
+}
+
+.ink-overlay-passive {
+  pointer-events: none;
+}
+
+.ink-overlay-eraser {
+  cursor: cell;
+}
+
+.ink-overlay-panning {
+  cursor: grabbing;
+}

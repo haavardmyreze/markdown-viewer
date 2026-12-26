@@ -1,0 +1,214 @@
+/* ================================================================== *
+ * Settings popover (chrome) — used in reader + home.
+ * ================================================================== */
+.settings-popover {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 40;
+  width: 18rem;
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.settings-footer-hint {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  justify-content: center;
+  margin: 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid color-mix(in srgb, var(--line-strong) 40%, transparent);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.settings-footer-hint kbd {
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  padding: 0.1rem 0.3rem;
+  border-radius: 4px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-raised);
+  color: var(--ink-soft);
+}
+
+.settings-label {
+  font-family: var(--font-ui);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: var(--text-xs);
+  color: var(--muted);
+  margin: 0;
+}
+
+.settings-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.scale-value {
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.scale-control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.scale-step {
+  flex: 0 0 auto;
+  width: 1.85rem;
+  height: 1.85rem;
+  border: 1px solid var(--line-strong);
+  border-radius: calc(var(--radius-control) - 3px);
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  color: var(--ink-soft);
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  line-height: 1;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.scale-step:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--line-strong) 70%, var(--ink));
+}
+
+.scale-step:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.scale-slider {
+  flex: 1 1 auto;
+  min-width: 0;
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+
+.scale-control .segmented.settings-inline-seg {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.segmented {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.2rem;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+}
+
+.segmented-view .seg {
+  font-size: var(--text-sm);
+  padding: 0.38rem 0.3rem;
+}
+
+.seg {
+  flex: 1 1 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  padding: 0.4rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius-control) - 3px);
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.seg:hover {
+  color: var(--ink);
+}
+
+.seg.active {
+  background: var(--surface-raised);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.4rem;
+}
+
+.theme-chip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  padding: var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.theme-chip:hover {
+  color: var(--ink);
+  border-color: var(--ink-soft);
+}
+
+.theme-chip.active {
+  color: var(--ink);
+  border-color: var(--ink-soft);
+  background: var(--surface-raised);
+}
+
+.theme-swatch {
+  width: 100%;
+  height: 2.6rem;
+  border-radius: 4px;
+  background: var(--bg);
+  border: 0.5px solid rgba(128, 128, 128, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.theme-swatch-paper {
+  background: var(--paper);
+  color: var(--content-heading);
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+  line-height: 1;
+  padding: 0.3rem 0.45rem 0.2rem;
+  border-radius: 2px;
+  border-bottom: 2px solid var(--content-accent);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.theme-chip.active .theme-swatch {
+  outline: 2px solid var(--room-accent);
+  outline-offset: 1px;
+}
+
+/* Slate has no [data-theme='slate'] block of its own (it IS the :root
+   default), so unlike the other four swatches it has no direct rule to
+   fall back on against the day-room override cascading down from <html> —
+   without this, its swatch would incorrectly show the day room instead of
+   its own dark one. */
+.theme-swatch[data-theme='slate'] {
+  --bg: #0e0e0e;
+}

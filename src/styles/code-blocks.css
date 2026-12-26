@@ -1,0 +1,245 @@
+/* ================================================================== *
+ * Code blocks — copy button + quiet theme-derived highlighting
+ * ================================================================== */
+.code-block {
+  position: relative;
+  margin: 1em 0;
+}
+
+.code-block pre {
+  margin: 0;
+}
+
+.code-copy {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.45rem;
+  z-index: 2;
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  letter-spacing: 0.04em;
+  padding: 0.22rem 0.55rem;
+  border-radius: 6px;
+  border: 1px solid var(--content-line);
+  background: color-mix(in srgb, var(--paper) 85%, transparent);
+  color: var(--content-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.code-block:hover .code-copy,
+.code-copy:focus-visible {
+  opacity: 1;
+}
+
+.code-copy:hover {
+  color: var(--content-ink);
+}
+
+/* ------------------------------------------------------------------ *
+ * Syntax token palette
+ *
+ * Each theme defines a small set of distinct-but-harmonized token roles.
+ * Colours are hand-tuned per palette so highlighting reads clearly while
+ * staying within the theme's own hue family (calm, not editor-loud).
+ * Defaults below target the light Slate paper; every other theme overrides.
+ * ------------------------------------------------------------------ */
+.reader-canvas {
+  --syntax-comment: #8a94a6;
+  --syntax-keyword: #8a3fa0;
+  --syntax-type: #b5761f;
+  --syntax-func: #2f5f8f;
+  --syntax-string: #47824f;
+  --syntax-number: #9a5b2e;
+  --syntax-variable: #3a4656;
+  --syntax-property: #4b6b88;
+  --syntax-meta: #6b6fb5;
+  --syntax-add: #47824f;
+  --syntax-del: #b3402f;
+}
+
+.reader-canvas[data-theme='sepia'] {
+  --syntax-comment: #a08a62;
+  --syntax-keyword: #9c4f7c;
+  --syntax-type: #8a5a1e;
+  --syntax-func: #3f6f7a;
+  --syntax-string: #5a7d3f;
+  --syntax-number: #a85e17;
+  --syntax-variable: #5a4428;
+  --syntax-property: #7a4f1e;
+  --syntax-meta: #7a5aa0;
+  --syntax-add: #5a7d3f;
+  --syntax-del: #a8402a;
+}
+
+.reader-canvas[data-theme='nord'] {
+  --syntax-comment: #7b8294;
+  --syntax-keyword: #8a5d86;
+  --syntax-type: #4a6f9c;
+  --syntax-func: #3f6690;
+  --syntax-string: #4f7a3f;
+  --syntax-number: #a85d3f;
+  --syntax-variable: #3b4252;
+  --syntax-property: #5e81ac;
+  --syntax-meta: #5e81ac;
+  --syntax-add: #4f7a3f;
+  --syntax-del: #a85d5d;
+}
+
+.reader-canvas[data-theme='notion'] {
+  --syntax-comment: #8c8c8c;
+  --syntax-keyword: #b02d18;
+  --syntax-type: #b5761f;
+  --syntax-func: #2f6f9f;
+  --syntax-string: #3f7d4f;
+  --syntax-number: #9a5b2e;
+  --syntax-variable: #333333;
+  --syntax-property: #a34434;
+  --syntax-meta: #b02d18;
+  --syntax-add: #3f7d4f;
+  --syntax-del: #b02d18;
+}
+
+/* Ink / Ink-night are typewriter themes — stay monochrome; only weight and
+   italics separate the roles, matching the screenplay aesthetic. */
+.reader-canvas[data-theme='ink'] {
+  --syntax-comment: #4a4a4a;
+  --syntax-keyword: #000000;
+  --syntax-type: #000000;
+  --syntax-func: #000000;
+  --syntax-string: #3a3a3a;
+  --syntax-number: #000000;
+  --syntax-variable: #000000;
+  --syntax-property: #000000;
+  --syntax-meta: #4a4a4a;
+  --syntax-add: #2a2a2a;
+  --syntax-del: #6a6a6a;
+}
+
+.reader-canvas[data-theme='ink-night'] {
+  --syntax-comment: #8a8a8a;
+  --syntax-keyword: #fafafa;
+  --syntax-type: #e8e8e8;
+  --syntax-func: #e8e8e8;
+  --syntax-string: #c8c8c8;
+  --syntax-number: #e8e8e8;
+  --syntax-variable: #e8e8e8;
+  --syntax-property: #e8e8e8;
+  --syntax-meta: #8a8a8a;
+  --syntax-add: #c8c8c8;
+  --syntax-del: #9a9a9a;
+}
+
+/* Neutral dark palettes (Graphite / Stone / Ash) share one calm dark scheme. */
+.reader-canvas[data-theme='graphite'],
+.reader-canvas[data-theme='stone'],
+.reader-canvas[data-theme='ash'] {
+  --syntax-comment: #7f7f7f;
+  --syntax-keyword: #c191d6;
+  --syntax-type: #d9a566;
+  --syntax-func: #7aa6d6;
+  --syntax-string: #94c088;
+  --syntax-number: #d99a6a;
+  --syntax-variable: #c2c2b8;
+  --syntax-property: #b9c4d6;
+  --syntax-meta: #a0a6d6;
+  --syntax-add: #94c088;
+  --syntax-del: #d98a7a;
+}
+
+.reader-canvas[data-theme='sepia-night'] {
+  --syntax-comment: #9c8a66;
+  --syntax-keyword: #d9a0c0;
+  --syntax-type: #e0b46a;
+  --syntax-func: #8ab8c0;
+  --syntax-string: #b0c088;
+  --syntax-number: #e0a060;
+  --syntax-variable: #cdbb96;
+  --syntax-property: #d8c7a2;
+  --syntax-meta: #c0a6d6;
+  --syntax-add: #b0c088;
+  --syntax-del: #d98a7a;
+}
+
+/* Class → role mapping (shared by every theme). */
+.reader-canvas .hljs-comment,
+.reader-canvas .hljs-quote {
+  color: var(--syntax-comment);
+  font-style: italic;
+}
+
+.reader-canvas .hljs-keyword,
+.reader-canvas .hljs-selector-tag,
+.reader-canvas .hljs-tag,
+.reader-canvas .hljs-operator {
+  color: var(--syntax-keyword);
+}
+
+.reader-canvas .hljs-built_in,
+.reader-canvas .hljs-type,
+.reader-canvas .hljs-class .hljs-title,
+.reader-canvas .hljs-title.class_,
+.reader-canvas .hljs-selector-class,
+.reader-canvas .hljs-selector-id {
+  color: var(--syntax-type);
+}
+
+.reader-canvas .hljs-title,
+.reader-canvas .hljs-title.function_,
+.reader-canvas .hljs-name,
+.reader-canvas .hljs-section {
+  color: var(--syntax-func);
+  font-weight: 600;
+}
+
+.reader-canvas .hljs-string,
+.reader-canvas .hljs-regexp,
+.reader-canvas .hljs-symbol,
+.reader-canvas .hljs-char {
+  color: var(--syntax-string);
+}
+
+.reader-canvas .hljs-number,
+.reader-canvas .hljs-literal {
+  color: var(--syntax-number);
+}
+
+.reader-canvas .hljs-attr,
+.reader-canvas .hljs-attribute,
+.reader-canvas .hljs-property,
+.reader-canvas .hljs-variable,
+.reader-canvas .hljs-template-variable,
+.reader-canvas .hljs-params {
+  color: var(--syntax-property);
+}
+
+.reader-canvas .hljs-meta,
+.reader-canvas .hljs-doctag {
+  color: var(--syntax-meta);
+}
+
+.reader-canvas .hljs-meta .hljs-string {
+  color: var(--syntax-string);
+}
+
+.reader-canvas .hljs-addition {
+  color: var(--syntax-add);
+}
+
+.reader-canvas .hljs-deletion {
+  color: var(--syntax-del);
+}
+
+.reader-canvas .hljs-bullet,
+.reader-canvas .hljs-link {
+  color: var(--syntax-property);
+}
+
+.reader-canvas .hljs-emphasis {
+  font-style: italic;
+}
+
+.reader-canvas .hljs-strong {
+  font-weight: 700;
+}

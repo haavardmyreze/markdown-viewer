@@ -1,0 +1,60 @@
+/* ================================================================== *
+ * Persistent find-in-document
+ * ================================================================== */
+mark.find-highlight {
+  background: color-mix(in srgb, var(--content-accent) 24%, transparent);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+mark.find-highlight.find-current {
+  background: var(--content-accent-strong);
+  color: var(--paper);
+}
+
+.find-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.55rem;
+  padding: 0.3rem 0.45rem 0.3rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+
+.find-count {
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.find-controls {
+  display: flex;
+  gap: 0.2rem;
+}
+
+.find-step {
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1;
+  padding: 0.3rem 0.5rem;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.find-step:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  color: var(--ink);
+}
+
+.find-step:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

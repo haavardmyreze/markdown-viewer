@@ -1,0 +1,111 @@
+/* ================================================================== *
+ * Command palette (Ctrl/Cmd+K)
+ * ================================================================== */
+.palette-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(0, 0, 0, 0.38);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: clamp(3rem, 14vh, 9rem) 1rem 1rem;
+}
+
+.palette {
+  width: min(620px, 100%);
+  background: var(--surface-raised);
+  border: 0.5px solid var(--line-strong);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-overlay);
+  overflow: hidden;
+  font-family: var(--font-ui);
+}
+
+.palette-input {
+  width: 100%;
+  box-sizing: border-box;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-base);
+  padding: 0.9rem 1.1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.palette-input::placeholder {
+  color: var(--muted);
+}
+
+.palette-list {
+  max-height: min(46vh, 420px);
+  overflow-y: auto;
+  padding: 0.4rem;
+}
+
+.palette-group-label {
+  margin: 0.5rem 0.6rem 0.2rem;
+  font-size: var(--text-xs);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.palette-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-control);
+  padding: 0.55rem 0.6rem;
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: var(--text-md);
+  cursor: pointer;
+}
+
+.palette-item.active {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  color: var(--ink);
+}
+
+.palette-item-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette-item-hint {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.palette-empty {
+  margin: 1rem;
+  color: var(--muted);
+  font-size: var(--text-md);
+}
+
+.palette-footer {
+  margin: 0;
+  padding: 0.5rem 1.1rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.palette-footer kbd {
+  font-family: inherit;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  border-radius: 4px;
+  padding: 0.1rem 0.3rem;
+}

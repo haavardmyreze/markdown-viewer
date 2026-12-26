@@ -1,0 +1,39 @@
+/* ================================================================== *
+ * Responsive
+ * ================================================================== */
+
+/* Tablet / small laptop: collapse the side rails into a single centered
+   column and move the TOC into an on-demand dropdown. */
+@media (max-width: 1040px) {
+  .reader-canvas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .doc-stage {
+    grid-column: 1;
+  }
+}
+
+/* Phones */
+@media (max-width: 620px) {
+  .home-link span,
+  .home-add-row .home-count {
+    display: none;
+  }
+
+  .doc-grid {
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  }
+
+  .paper-scroll,
+  .paper-card {
+    padding: clamp(1.25rem, 6vw, 2rem);
+  }
+}
+
+/* Very small: still two sheets across, just smaller */
+@media (max-width: 400px) {
+  .doc-grid {
+    grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+  }
+}

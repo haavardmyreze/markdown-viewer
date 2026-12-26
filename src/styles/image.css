@@ -1,0 +1,52 @@
+/* ================================================================== *
+ * Image reader — pan/zoom canvas (reuses CSV viewport shell)
+ * ================================================================== */
+body.canvas-zoom-scrub-ready .reader-canvas-image,
+body.canvas-zoom-scrub-ready .reader-canvas-image .csv-viewport,
+body.canvas-zoom-scrub-ready .reader-root .ink-overlay-canvas {
+  cursor: zoom-in;
+}
+
+body.canvas-zoom-scrub-dragging .reader-canvas-image,
+body.canvas-zoom-scrub-dragging .reader-canvas-image .csv-viewport,
+body.canvas-zoom-scrub-dragging .reader-root .ink-overlay-canvas {
+  cursor: zoom-in;
+}
+
+.image-paper {
+  display: block;
+  width: max-content;
+  max-width: none;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--paper-radius);
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.image-paper-message {
+  margin: 2rem;
+}
+
+.image-meta-bar {
+  margin: 0 0 1rem;
+  color: var(--content-muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+}
+
+.image-display-canvas {
+  display: block;
+  max-width: none;
+  border-radius: var(--paper-radius);
+}
+
+.image-loading-shell {
+  display: grid;
+  place-items: center;
+  min-height: calc(100vh - var(--topbar-total) - 1rem);
+  color: var(--content-muted);
+  font-family: var(--font-ui);
+}

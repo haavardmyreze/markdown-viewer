@@ -1,0 +1,29 @@
+/* ================================================================== *
+ * Receding chrome — the topbar gets out of the way while reading.
+ * ================================================================== */
+.reader-topbar-shell {
+  transition: transform 0.28s ease, opacity 0.28s ease;
+}
+
+.reader-topbar-shell.topbar-hidden {
+  transform: translateY(calc(-100% - 6px));
+  opacity: 0;
+  pointer-events: none;
+}
+
+.reader-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--content-accent, #4b6b88);
+  opacity: 0.85;
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  /* No transition: the bar is scroll-linked, so any tween lags the scroll
+     and reads as stepping rather than tracking. */
+  will-change: transform;
+  z-index: 60;
+  pointer-events: none;
+}
