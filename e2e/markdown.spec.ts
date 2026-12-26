@@ -53,6 +53,10 @@ test('find steps through every match', async ({ app, open }) => {
     .poll(() => app.locator('mark.find-current').evaluate((el) => el.closest('p')?.textContent))
     .not.toBe(first)
 
+  // As many matches as before, but new ones.
+  await app.locator('.search-panel input').fill('apri')
+  await expect(app.locator('mark.find-current')).toHaveText('apri')
+
   await app.locator('.search-panel input').fill('')
   await expect(app.locator('mark.find-highlight')).toHaveCount(0)
 })
@@ -68,6 +72,10 @@ test('zoom and view changes keep the place, and so does reopening', async ({ app
   const before = await box(middle)
   await app.keyboard.press('Control+=')
   await expect.poll(async () => (await box(middle)).width).toBeGreaterThan(before.width)
+  await expect(middle).toBeInViewport()
+
+  await home(app)
+  await open(book)
   await expect(middle).toBeInViewport()
 
   await choose(app, 'Cards')

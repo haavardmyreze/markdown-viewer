@@ -1,20 +1,11 @@
 import {
   type CSSProperties,
-  type ReactNode,
-  memo,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react'
-import ReactMarkdown, { type Components } from 'react-markdown'
-import {
-  markdownRehypePlugins,
-  markdownRemarkPlugins,
-  markdownUrl,
-} from './markdown/sanitize'
 import { type Theme, type ThemePreference } from './theme'
 import DocAssistant from './DocAssistant'
 import DocComments from './DocComments'
@@ -23,35 +14,22 @@ import { applyCommentHighlights } from './markdown/commentHighlights'
 import { getPlainTextProjection } from './markdown/plainText'
 import { buildSearchSections, searchSections } from './documentSearch'
 import { useDocumentComments, type CommentAnchor } from './documentComments'
-import { decodeFragment, headingId } from './headings'
-import {
-  computeBlockMeta,
-  splitMarkdownBlocks,
-  splitMarkdownIntoCards,
-  type PageData,
-} from './markdown/blocks'
-import { extractToc, type TocEntry } from './markdown/toc'
-import {
-  packBlocksIntoPages,
-  pageContentHeightPx,
-  PAGE_SIZES,
-} from './markdown/paginate'
-import {
-  captureAnchorFromViewport,
-  flashHighlightInDocument,
-  getHeadingElement,
-} from './markdown/flashHighlight'
+import { splitMarkdownIntoCards } from './markdown/blocks'
+import { extractToc } from './markdown/toc'
+import { PAGE_SIZES } from './markdown/paginate'
+import { MarkdownPages, MeasureHost } from './markdown/MarkdownPages'
+import { MarkdownSettings } from './markdown/MarkdownSettings'
+import { useFindInDocument, useSearchFlash } from './markdown/useFindInDocument'
+import { usePagination } from './markdown/usePagination'
+import { useReadingPlace } from './markdown/useReadingPlace'
 import {
   clampPageZoom,
   applyZoomKeyboardShortcut,
   attachDocumentZoomWheel,
   isEditableKeyboardTarget,
   loadReaderPreferences,
-  PAGE_ZOOM_MAX,
-  PAGE_ZOOM_MIN,
   stepPageZoom,
   saveReaderPreferences,
-  TYPE_LEADING_OPTIONS,
   type DocumentViewMode,
   type PageSize,
 } from './readerConfig'
@@ -64,7 +42,6 @@ import {
   createSearchTopbarAction,
 } from './ui/topbarActions'
 import { SearchPanel } from './ui/SearchPanel'
-import { ThemePicker } from './ui/ThemePicker'
 import { CommandPalette } from './ui/CommandPalette'
 import { InkAnnotation } from './ui/InkAnnotation'
 import { LaserPointer } from './ui/LaserPointer'
@@ -76,8 +53,6 @@ import {
   createLaserPaletteAction,
   useMarkdownInkBinding,
 } from './ui/useReaderInk'
-import { markdownCodeComponents } from './markdown/CodeBlocks'
-import { applyFindHighlights, type FindHighlights } from './markdown/findHighlights'
 import { LinkPreview } from './ui/LinkPreview'
 import {
   actionsPaletteGroup,
@@ -85,11 +60,6 @@ import {
   sectionsPaletteGroup,
   themePaletteGroup,
 } from './ui/paletteGroups'
-import {
-  currentScrollProgress,
-  loadReadingPosition,
-  saveReadingPosition,
-} from './readingPosition'
 import type { LibraryDoc } from './library'
 import { normalizePastedText } from './text/normalizeLineBreaks'
 
@@ -103,160 +73,6 @@ type ReaderProps = {
   onHome: () => void
   onOpenLibrary: (doc: LibraryDoc) => void
 }
-
-function getNodeText(node: ReactNode): string {
-  if (typeof node === 'string' || typeof node === 'number') {
-    return String(node)
-  }
-
-  if (Array.isArray(node)) {
-    return node.map((item) => getNodeText(item)).join('')
-  }
-
-  if (node && typeof node === 'object' && 'props' in node) {
-    const withProps = node as { props?: { children?: ReactNode } }
-    return getNodeText(withProps.props?.children)
-  }
-
-  return ''
-}
-
-// Heading text as it will appear when rendered: links/images resolved to
-// their text, inline markup stripped.
-function headingTextFromLine(line: string): string {
-  return line
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/[`*_~]/g, '')
-    .trim()
-    .toLowerCase()
-}
-
-// Ordered heading texts (h1–h3) in a markdown fragment, fence-aware.
-function extractHeadingTexts(content: string): string[] {
-  const texts: string[] = []
-  let fenceToken = ''
-
-  for (const line of content.split('\n')) {
-    const fenceMatch = /^\s*(```+|~~~+)/.exec(line)
-    if (fenceMatch) {
-      const token = fenceMatch[1].slice(0, 3)
-      if (!fenceToken) {
-        fenceToken = token
-      } else if (line.trim().startsWith(fenceToken)) {
-        fenceToken = ''
-      }
-      continue
-    }
-    if (fenceToken) {
-      continue
-    }
-
-    const match = /^#{1,3}\s+(.+)$/.exec(line.trim())
-    if (match) {
-      texts.push(headingTextFromLine(match[1]))
-    }
-  }
-
-  return texts
-}
-
-/**
- * Build heading components for one render unit (a page, card, or the whole
- * document). Ids resolve deterministically from the document TOC: each unit
- * knows how many same-text headings precede it, so duplicate headings keep
- * stable, unique ids across re-renders — no shared mutable counter.
- */
-function buildUnitHeadingComponents(
-  idsByHeadingText: Map<string, string[]>,
-  occurrenceOffsets: Map<string, number>,
-): { components: Components; resetIds: () => void } {
-  let localCounts = new Map<string, number>()
-
-  const resolveId = (children?: ReactNode) => {
-    const text = getNodeText(children).trim()
-    const key = text.toLowerCase()
-    const local = localCounts.get(key) ?? 0
-    localCounts.set(key, local + 1)
-    const globalIndex = (occurrenceOffsets.get(key) ?? 0) + local
-    return idsByHeadingText.get(key)?.[globalIndex] ?? headingId(text)
-  }
-
-  const makeHeading =
-    (tagName: 'h1' | 'h2' | 'h3') =>
-    ({ children }: { children?: ReactNode }) => {
-      const id = resolveId(children)
-      return tagName === 'h1' ? (
-        <h1 id={id}>{children}</h1>
-      ) : tagName === 'h2' ? (
-        <h2 id={id}>{children}</h2>
-      ) : (
-        <h3 id={id}>{children}</h3>
-      )
-    }
-
-  return {
-    components: {
-      h1: makeHeading('h1'),
-      h2: makeHeading('h2'),
-      h3: makeHeading('h3'),
-    },
-    // Called at the start of every render pass of the owning unit so
-    // re-renders (including StrictMode double-renders) resolve the same ids.
-    resetIds: () => {
-      localCounts = new Map()
-    },
-  }
-}
-
-type UnitRenderInfo = {
-  components: Components
-  resetIds: () => void
-}
-
-function buildUnitRenderInfos(
-  toc: TocEntry[],
-  unitContents: string[],
-): UnitRenderInfo[] {
-  const idsByHeadingText = new Map<string, string[]>()
-  for (const entry of toc) {
-    const key = entry.text.trim().toLowerCase()
-    const list = idsByHeadingText.get(key) ?? []
-    list.push(entry.id)
-    idsByHeadingText.set(key, list)
-  }
-
-  const runningCounts = new Map<string, number>()
-
-  return unitContents.map((content) => {
-    const offsets = new Map(runningCounts)
-    for (const text of extractHeadingTexts(content)) {
-      runningCounts.set(text, (runningCounts.get(text) ?? 0) + 1)
-    }
-    return buildUnitHeadingComponents(idsByHeadingText, offsets)
-  })
-}
-
-const MarkdownUnit = memo(function MarkdownUnit({
-  content,
-  unit,
-}: {
-  content: string
-  unit: UnitRenderInfo
-}) {
-  // Deterministic per-pass id resolution (safe under StrictMode re-renders).
-  unit.resetIds()
-  return (
-    <ReactMarkdown
-      components={{ ...markdownCodeComponents, ...unit.components }}
-      rehypePlugins={markdownRehypePlugins}
-      remarkPlugins={markdownRemarkPlugins}
-      urlTransform={markdownUrl}
-    >
-      {content}
-    </ReactMarkdown>
-  )
-})
 
 function Reader({
   markdown,
@@ -272,23 +88,11 @@ function Reader({
     () => loadReaderPreferences().viewMode,
   )
   const [pageSize, setPageSize] = useState<PageSize>(() => loadReaderPreferences().pageSize)
-  const [activeHeadingId, setActiveHeadingId] = useState<string>('')
   const [pageZoom, setPageZoom] = useState(() => loadReaderPreferences().pageZoom)
   const [typeLeading, setTypeLeading] = useState(
     () => loadReaderPreferences().typeLeading,
   )
   const [searchQuery, setSearchQuery] = useState('')
-  const [flashSearchQuery, setFlashSearchQuery] = useState('')
-  const [flashSearchSectionId, setFlashSearchSectionId] = useState('')
-  const [flashAutoScroll, setFlashAutoScroll] = useState(false)
-  const [flashSearchTick, setFlashSearchTick] = useState(0)
-  const [measureTick, setMeasureTick] = useState(0)
-  const [findCount, setFindCount] = useState(0)
-  const [findIndex, setFindIndex] = useState(0)
-  const findMarksRef = useRef<HTMLElement[]>([])
-  const [pagedContent, setPagedContent] = useState<PageData[]>([
-    { content: markdown, header: '' },
-  ])
   const [externalDraft, setExternalDraft] = useState<{
     anchor: CommentAnchor
     tick: number
@@ -319,14 +123,10 @@ function Reader({
     drawModeRef,
   } = present
 
-  const measureHostRef = useRef<HTMLDivElement | null>(null)
   const searchInputRef = useRef<HTMLInputElement | null>(null)
   const docColRef = useRef<HTMLDivElement | null>(null)
   const inkBinding = useMarkdownInkBinding(docColRef, pageZoom)
   const readerRootRef = useRef<HTMLDivElement | null>(null)
-  const docStageRef = useRef<HTMLDivElement | null>(null)
-  const pendingScrollAnchorRef = useRef<string | null>(null)
-  const positionReadyRef = useRef(false)
 
   const normalizedMarkdown = useMemo(() => {
     if (!fileName.startsWith('clipboard.')) {
@@ -360,22 +160,12 @@ function Reader({
     [addComment],
   )
 
-  // Comment highlights are painted into the rendered DOM, so the document
-  // itself is identical whether or not comment mode is on.
-  const displayMarkdown = normalizedMarkdown
-
-  const blocks = useMemo(() => splitMarkdownBlocks(displayMarkdown), [displayMarkdown])
-  const blockMeta = useMemo(() => computeBlockMeta(blocks), [blocks])
-  const cardContent = useMemo(
-    () => splitMarkdownIntoCards(displayMarkdown),
-    [displayMarkdown],
-  )
+  const cards = useMemo(() => splitMarkdownIntoCards(normalizedMarkdown), [normalizedMarkdown])
   const toc = useMemo(() => extractToc(normalizedMarkdown), [normalizedMarkdown])
-  const hasTopLevelChapters = useMemo(
-    () => toc.some((entry) => entry.level === 1),
-    [toc],
+  const searchIndex = useMemo(
+    () => buildSearchSections(normalizedMarkdown, toc),
+    [normalizedMarkdown, toc],
   )
-  const searchIndex = useMemo(() => buildSearchSections(normalizedMarkdown, toc), [normalizedMarkdown, toc])
   const searchResults = useMemo(
     () => searchSections(searchIndex, searchQuery),
     [searchIndex, searchQuery],
@@ -387,155 +177,37 @@ function Reader({
     saveReaderPreferences({ viewMode, pageSize, pageZoom, typeLeading })
   }, [viewMode, pageSize, pageZoom, typeLeading])
 
-  const activeChapterId = useMemo(() => {
-    const activeEntry = toc.find((entry) => entry.id === activeHeadingId)
-    if (!activeEntry) {
-      if (hasTopLevelChapters) {
-        return toc.find((entry) => entry.level === 1)?.id ?? ''
-      }
-      return toc.find((entry) => entry.level === 2)?.id ?? ''
-    }
-    if (activeEntry.level === 1) {
-      return activeEntry.id
-    }
-    if (!hasTopLevelChapters && activeEntry.level === 3) {
-      return activeEntry.sectionId
-    }
-    return activeEntry.chapterId
-  }, [toc, activeHeadingId, hasTopLevelChapters])
-  const activeSectionId = useMemo(() => {
-    const activeEntry = toc.find((entry) => entry.id === activeHeadingId)
-    if (!activeEntry) {
-      return ''
-    }
-    return activeEntry.level === 3 ? activeEntry.sectionId : activeEntry.id
-  }, [toc, activeHeadingId])
-
-  // One render unit per page/card (or one for the whole continuous view),
-  // each with deterministic heading-id components.
-  const renderUnits = useMemo(() => {
-    if (viewMode === 'paged') {
-      return pagedContent
-    }
-    if (viewMode === 'cards') {
-      return cardContent
-    }
-    return [{ content: displayMarkdown, header: '' }]
-  }, [viewMode, pagedContent, cardContent, displayMarkdown])
-
-  const unitRenderInfos = useMemo(
-    () =>
-      buildUnitRenderInfos(
-        toc,
-        renderUnits.map((unit) => unit.content),
-      ),
-    [toc, renderUnits],
+  const { pages, measureHostRef } = usePagination(
+    normalizedMarkdown,
+    pageSize,
+    typeLeading,
+    isPaged,
   )
+  const units = useMemo(() => {
+    if (viewMode === 'paged') {
+      return pages
+    }
+    return viewMode === 'cards' ? cards : [{ content: normalizedMarkdown, header: '' }]
+  }, [viewMode, pages, cards, normalizedMarkdown])
 
-  // Reset reading position when the document changes.
+  const place = useReadingPlace({
+    docKey,
+    markdown,
+    toc,
+    docColRef,
+    drawModeRef,
+    layout: { units, pageSize, pageZoom, typeLeading, comments, theme },
+  })
+  const { capture: capturePlace, navigateToSection } = place
+  const flashSearch = useSearchFlash(docColRef, units)
+
   useEffect(() => {
-    setActiveHeadingId('')
     closeAllPanels()
     setSearchQuery('')
-    setFlashSearchQuery('')
-    setFlashSearchSectionId('')
-    setFlashAutoScroll(false)
-    setFlashSearchTick(0)
-    pendingScrollAnchorRef.current = null
-  }, [markdown, closeAllPanels])
+    flashSearch(null)
+  }, [markdown, closeAllPanels, flashSearch])
 
-  // Restore the last reading position (deep-link hashes win).
-  useEffect(() => {
-    positionReadyRef.current = false
-    const saved = window.location.hash ? null : loadReadingPosition(docKey)
-    if (saved?.anchorId) {
-      pendingScrollAnchorRef.current = saved.anchorId
-    }
-    const timer = window.setTimeout(() => {
-      positionReadyRef.current = true
-    }, 1200)
-    return () => window.clearTimeout(timer)
-  }, [docKey])
-
-  // Remember where the reader is, per document.
-  useEffect(() => {
-    if (!positionReadyRef.current || !activeHeadingId) {
-      return
-    }
-    saveReadingPosition(docKey, {
-      anchorId: activeHeadingId,
-      progress: currentScrollProgress(),
-      updatedAt: Date.now(),
-    })
-  }, [activeHeadingId, docKey])
-
-  useEffect(() => {
-    if (!flashSearchQuery || flashSearchTick === 0) {
-      return
-    }
-
-    const scope = docColRef.current
-    if (!scope) {
-      return
-    }
-
-    let cleanup = () => {}
-    const startDelay = window.setTimeout(() => {
-      cleanup = flashHighlightInDocument(
-        scope,
-        flashSearchQuery,
-        flashSearchSectionId,
-        flashAutoScroll,
-      )
-    }, 260)
-
-    const timer = window.setTimeout(() => {
-      cleanup()
-    }, 3860)
-
-    return () => {
-      window.clearTimeout(startDelay)
-      window.clearTimeout(timer)
-      cleanup()
-    }
-  }, [
-    flashAutoScroll,
-    flashSearchQuery,
-    flashSearchSectionId,
-    flashSearchTick,
-    viewMode,
-    pagedContent,
-    cardContent,
-  ])
-
-  // Persistent find: highlight every match while the panel has a query.
-  useEffect(() => {
-    if (!searchOpen || !trimmedSearchQuery) {
-      findMarksRef.current = []
-      setFindCount(0)
-      setFindIndex(0)
-      return
-    }
-
-    const scope = docColRef.current
-    if (!scope) {
-      return
-    }
-
-    let controller: FindHighlights | null = null
-    const timer = window.setTimeout(() => {
-      controller = applyFindHighlights(scope, trimmedSearchQuery)
-      findMarksRef.current = controller.marks
-      setFindCount(controller.marks.length)
-      setFindIndex(0)
-    }, 220)
-
-    return () => {
-      window.clearTimeout(timer)
-      controller?.clear()
-      findMarksRef.current = []
-    }
-  }, [searchOpen, trimmedSearchQuery, viewMode, pagedContent, cardContent, displayMarkdown])
+  const find = useFindInDocument(docColRef, searchOpen, trimmedSearchQuery, units)
 
   // Comment highlights: paint each anchored passage into the rendered document.
   // Declared after find so that if both ever repaint together, find tears down
@@ -556,30 +228,7 @@ function Reader({
     })
 
     return () => painting.clear()
-  }, [commentsOpen, comments, normalizedMarkdown, viewMode, pagedContent, cardContent])
-
-  // Track the current match: accent it and bring it into view.
-  useEffect(() => {
-    const marks = findMarksRef.current
-    if (marks.length === 0) {
-      return
-    }
-
-    marks.forEach((mark, index) => {
-      mark.classList.toggle('find-current', index === findIndex)
-    })
-    marks[findIndex]?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  }, [findIndex, findCount])
-
-  const stepFind = useCallback((direction: 1 | -1) => {
-    setFindIndex((current) => {
-      const count = findMarksRef.current.length
-      if (count === 0) {
-        return 0
-      }
-      return (current + direction + count) % count
-    })
-  }, [])
+  }, [commentsOpen, comments, normalizedMarkdown, units])
 
   const openComments = useCallback(() => openPanel('comments'), [openPanel])
 
@@ -590,30 +239,21 @@ function Reader({
     })
   }, [])
 
-  const captureScrollAnchor = useCallback(() => {
-    const scope = docColRef.current
-    const headingIds = toc.map((item) => item.id)
-    const anchorId = captureAnchorFromViewport(scope, headingIds)
-    if (anchorId) {
-      pendingScrollAnchorRef.current = anchorId
-    }
-  }, [toc])
-
   // Themes swap the paper's font (e.g. Ink's monospace), which reflows the
   // whole document — anchor the same way view-mode/scale changes do.
   const selectTheme = useCallback(
     (preference: ThemePreference) => {
-      captureScrollAnchor()
+      capturePlace()
       onSelectTheme(preference)
     },
-    [captureScrollAnchor, onSelectTheme],
+    [capturePlace, onSelectTheme],
   )
 
   const changeViewMode = (mode: DocumentViewMode) => {
     if (mode === viewMode) {
       return
     }
-    captureScrollAnchor()
+    capturePlace()
     setViewMode(mode)
   }
 
@@ -621,7 +261,7 @@ function Reader({
     if (size === pageSize) {
       return
     }
-    captureScrollAnchor()
+    capturePlace()
     setPageSize(size)
   }
 
@@ -632,11 +272,11 @@ function Reader({
         if (clamped === current) {
           return current
         }
-        captureScrollAnchor()
+        capturePlace()
         return clamped
       })
     },
-    [captureScrollAnchor],
+    [capturePlace],
   )
 
   const changeTypeLeading = useCallback(
@@ -645,11 +285,11 @@ function Reader({
         if (value === current) {
           return current
         }
-        captureScrollAnchor()
+        capturePlace()
         return value
       })
     },
-    [captureScrollAnchor],
+    [capturePlace],
   )
 
   const stepZoom = useCallback(
@@ -659,11 +299,11 @@ function Reader({
         if (next === current) {
           return current
         }
-        captureScrollAnchor()
+        capturePlace()
         return next
       })
     },
-    [captureScrollAnchor],
+    [capturePlace],
   )
 
   useEffect(() => {
@@ -696,209 +336,6 @@ function Reader({
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [drawModeRef, focusSearchInput, openPanel, stepZoom])
-
-  // After layout reflows from a view-mode or page-size change, restore scroll
-  // position by anchoring to the same heading — not a raw scroll offset.
-  // Scoped to .doc-col so we never hit duplicate ids in the hidden measure host.
-  useLayoutEffect(() => {
-    const anchorId = pendingScrollAnchorRef.current
-    if (!anchorId) {
-      return
-    }
-
-    const scope = docColRef.current
-    if (!scope) {
-      return
-    }
-
-    let cancelled = false
-
-    const restore = () => {
-      if (cancelled) {
-        return
-      }
-
-      const target = getHeadingElement(anchorId, scope)
-      if (!target) {
-        return
-      }
-
-      target.scrollIntoView({ behavior: 'auto', block: 'start' })
-      setActiveHeadingId(anchorId)
-      pendingScrollAnchorRef.current = null
-    }
-
-    requestAnimationFrame(() => {
-      requestAnimationFrame(restore)
-    })
-
-    return () => {
-      cancelled = true
-    }
-  }, [viewMode, pageSize, pageZoom, typeLeading, pagedContent, cardContent, comments, theme])
-
-  // Layout-aware pagination: measure real element heights off-screen, then
-  // pack blocks into pages (pure algorithm in markdown/paginate.ts).
-  useLayoutEffect(() => {
-    if (!isPaged) {
-      setPagedContent([{ content: displayMarkdown, header: blockMeta[0]?.header ?? '' }])
-      return
-    }
-
-    const host = measureHostRef.current
-    const pageEl = host?.querySelector<HTMLElement>('.measure-page')
-    if (!pageEl) {
-      return
-    }
-
-    const children = Array.from(pageEl.children) as HTMLElement[]
-    if (children.length === 0) {
-      setPagedContent([{ content: displayMarkdown, header: blockMeta[0]?.header ?? '' }])
-      return
-    }
-
-    // Images load after first measure; re-measure when they settle so page
-    // breaks account for real image heights.
-    const pendingImages = Array.from(
-      pageEl.querySelectorAll<HTMLImageElement>('img'),
-    ).filter((img) => !img.complete)
-    const onImageSettled = () => setMeasureTick((tick) => tick + 1)
-    for (const img of pendingImages) {
-      img.addEventListener('load', onImageSettled, { once: true })
-      img.addEventListener('error', onImageSettled, { once: true })
-    }
-
-    const sampleLine = pageEl.querySelector<HTMLElement>('p, li, h2, h3')
-    const lineHeightPx = sampleLine
-      ? parseFloat(getComputedStyle(sampleLine).lineHeight) || 25
-      : 25
-    const WIDOW_LINES = 4
-
-    const nextPages = packBlocksIntoPages({
-      blocks,
-      meta: blockMeta,
-      measurements: children.map((element) => ({
-        top: element.offsetTop,
-        height: element.offsetHeight,
-      })),
-      contentHeightPx: pageContentHeightPx(pageSize),
-      widowThresholdPx: lineHeightPx * WIDOW_LINES,
-    })
-
-    setPagedContent(
-      nextPages.length > 0
-        ? nextPages
-        : [{ content: displayMarkdown, header: blockMeta[0]?.header ?? '' }],
-    )
-
-    return () => {
-      for (const img of pendingImages) {
-        img.removeEventListener('load', onImageSettled)
-        img.removeEventListener('error', onImageSettled)
-      }
-    }
-  }, [blocks, blockMeta, displayMarkdown, isPaged, pageSize, measureTick, typeLeading])
-
-  // Scroll-spy: activate the heading occupying the reading zone (~35% down).
-  useEffect(() => {
-    if (toc.length === 0) {
-      setActiveHeadingId('')
-      return
-    }
-
-    const scope = docColRef.current
-    const headingIds = toc.map((item) => item.id)
-
-    const onScroll = () => {
-      if (drawModeRef.current) {
-        return
-      }
-
-      const activationLine = Math.max(160, window.innerHeight * 0.35)
-      let activeId = ''
-
-      for (const id of headingIds) {
-        const element = getHeadingElement(id, scope)
-        if (!element) {
-          continue
-        }
-
-        if (element.getBoundingClientRect().top - activationLine <= 0) {
-          activeId = id
-        } else {
-          break
-        }
-      }
-
-      const scrollEl = document.scrollingElement ?? document.documentElement
-      const atBottom =
-        scrollEl.scrollHeight - (window.scrollY + window.innerHeight) < 4
-      if (atBottom) {
-        activeId = headingIds[headingIds.length - 1]
-      }
-
-      if (!activeId) {
-        activeId = headingIds[0]
-      }
-
-      setActiveHeadingId((current) => (current === activeId ? current : activeId))
-    }
-
-    const raf = window.requestAnimationFrame(onScroll)
-    window.addEventListener('scroll', onScroll, { passive: true })
-    window.addEventListener('resize', onScroll)
-    return () => {
-      window.cancelAnimationFrame(raf)
-      window.removeEventListener('scroll', onScroll)
-      window.removeEventListener('resize', onScroll)
-    }
-  }, [drawModeRef, toc, viewMode, pagedContent, cardContent, pageZoom, comments])
-
-  useEffect(() => {
-    const updateFromHash = () => {
-      const hash = decodeFragment(window.location.hash.replace('#', ''))
-      if (!hash) {
-        return
-      }
-      setActiveHeadingId(hash)
-    }
-
-    updateFromHash()
-    window.addEventListener('hashchange', updateFromHash)
-    return () => window.removeEventListener('hashchange', updateFromHash)
-  }, [])
-
-  const navigateToSection = useCallback(
-    (id: string) => {
-      const scope = docColRef.current
-      let target = getHeadingElement(id, scope)
-
-      if (!target) {
-        const entry = toc.find((item) => item.id === id)
-        if (entry && scope) {
-          const headings = Array.from(
-            scope.querySelectorAll<HTMLElement>('h1[id], h2[id], h3[id]'),
-          )
-          target =
-            headings.find(
-              (heading) => heading.textContent?.trim().toLowerCase() === entry.text.toLowerCase(),
-            ) ?? null
-        }
-      }
-
-      if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' })
-        const resolvedId = target.id || id
-        window.history.replaceState(null, '', `#${encodeURIComponent(resolvedId)}`)
-        setActiveHeadingId(resolvedId)
-      } else {
-        window.history.replaceState(null, '', `#${encodeURIComponent(id)}`)
-        setActiveHeadingId(id)
-      }
-
-    },
-    [toc],
-  )
 
   // Selection menu: resolve the comment anchor from the live selection BEFORE
   // comment mode re-renders the document (which clears the selection).
@@ -964,8 +401,6 @@ function Reader({
     ...(typeLeading > 0 ? { '--type-leading': typeLeading } : {}),
   } as CSSProperties
 
-  const pageZoomPercent = Math.round(pageZoom * 100)
-
   const topbarActions: TopbarAction[] = [
     createSearchTopbarAction(searchOpen || Boolean(trimmedSearchQuery), () => {
       panels.toggle('search')
@@ -981,107 +416,19 @@ function Reader({
   ]
 
   const settingsContent = (
-    <>
-      <div className="settings-group">
-        <p className="settings-label">View</p>
-        <div className="segmented segmented-view">
-          <button
-            type="button"
-            className={viewMode === 'continuous' ? 'seg active' : 'seg'}
-            onClick={() => changeViewMode('continuous')}
-          >
-            Continuous
-          </button>
-          <button
-            type="button"
-            className={viewMode === 'cards' ? 'seg active' : 'seg'}
-            onClick={() => changeViewMode('cards')}
-          >
-            Cards
-          </button>
-          <button
-            type="button"
-            className={viewMode === 'paged' ? 'seg active' : 'seg'}
-            onClick={() => changeViewMode('paged')}
-          >
-            Pages
-          </button>
-        </div>
-      </div>
-
-      <div className="settings-group">
-        <p className="settings-label">Page size</p>
-        <div className="segmented">
-          {(['A3', 'A4', 'A5'] as PageSize[]).map((size) => (
-            <button
-              type="button"
-              key={size}
-              className={pageSize === size ? 'seg active' : 'seg'}
-              onClick={() => changePageSize(size)}
-            >
-              {size}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="settings-group">
-        <div className="settings-label-row">
-          <p className="settings-label">Scale</p>
-          <span className="scale-value" aria-live="polite">
-            {pageZoomPercent}%
-          </span>
-        </div>
-        <div className="scale-control">
-          <button
-            type="button"
-            className="scale-step"
-            aria-label="Zoom out"
-            onClick={() => stepZoom('out')}
-            disabled={pageZoom <= PAGE_ZOOM_MIN}
-          >
-            −
-          </button>
-          <input
-            type="range"
-            className="scale-slider"
-            min={PAGE_ZOOM_MIN * 100}
-            max={PAGE_ZOOM_MAX * 100}
-            step={1}
-            value={pageZoomPercent}
-            aria-label="Page scale"
-            onChange={(event) => changePageZoom(Number(event.target.value) / 100)}
-          />
-          <button
-            type="button"
-            className="scale-step"
-            aria-label="Zoom in"
-            onClick={() => stepZoom('in')}
-            disabled={pageZoom >= PAGE_ZOOM_MAX}
-          >
-            +
-          </button>
-        </div>
-      </div>
-
-      <div className="settings-group">
-        <p className="settings-label">Line spacing</p>
-        <div className="segmented">
-          {TYPE_LEADING_OPTIONS.map((option) => (
-            <button
-              type="button"
-              key={option.label}
-              className={typeLeading === option.value ? 'seg active' : 'seg'}
-              onClick={() => changeTypeLeading(option.value)}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <ThemePicker preference={themePreference} onSelect={selectTheme} />
-    </>
+    <MarkdownSettings
+      viewMode={viewMode}
+      onViewMode={changeViewMode}
+      pageSize={pageSize}
+      onPageSize={changePageSize}
+      pageZoom={pageZoom}
+      onPageZoom={changePageZoom}
+      onStepZoom={stepZoom}
+      typeLeading={typeLeading}
+      onTypeLeading={changeTypeLeading}
+      themePreference={themePreference}
+      onTheme={selectTheme}
+    />
   )
 
   const paletteGroups = [
@@ -1177,7 +524,7 @@ function Reader({
       />
       <TocRail
         sections={tocRailSections}
-        activeId={activeSectionId || activeChapterId}
+        activeId={place.activeId}
         hidden={commentsOpen || drawMode}
         onNavigate={navigateToSection}
       />
@@ -1226,17 +573,17 @@ function Reader({
         placeholder="Search headings and sections"
         resultNoun="section"
         results={searchResults}
-        find={{ count: findCount, index: findIndex, onStep: stepFind }}
+        find={find}
         onSelect={(result) => {
           navigateToSection(result.id)
           if (trimmedSearchQuery) {
-            setFlashSearchQuery(trimmedSearchQuery)
-            setFlashSearchSectionId(result.id)
-            setFlashAutoScroll(
-              result.reason !== 'Strong heading match' &&
+            flashSearch({
+              query: trimmedSearchQuery,
+              sectionId: result.id,
+              scroll:
+                result.reason !== 'Strong heading match' &&
                 result.reason !== 'Exact heading match',
-            )
-            setFlashSearchTick(Date.now())
+            })
           }
         }}
       />
@@ -1247,67 +594,18 @@ function Reader({
         data-comment-mode={commentsOpen ? 'true' : undefined}
         style={canvasStyle}
       >
-        <div className="doc-stage" ref={docStageRef}>
+        <div className="doc-stage">
           <div
             className={commentsOpen ? 'doc-col comment-mode' : 'doc-col'}
             ref={docColRef}
           >
-            {viewMode === 'paged' ? (
-              <section className="page-stack">
-                {renderUnits.map((pageData, index) => (
-                  <article className="paper-page" key={`page-${index}`}>
-                    <div className="page-running-header">{pageData.header}</div>
-                    <div className="page-body">
-                      {unitRenderInfos[index] ? (
-                        <MarkdownUnit
-                          content={pageData.content}
-                          unit={unitRenderInfos[index]}
-                        />
-                      ) : null}
-                    </div>
-                    <div className="page-number">{index + 1}</div>
-                  </article>
-                ))}
-              </section>
-            ) : viewMode === 'cards' ? (
-              <section className="card-stack">
-                {renderUnits.map((cardData, index) => (
-                  <article className="paper-scroll paper-card" key={`card-${index}`}>
-                    {unitRenderInfos[index] ? (
-                      <MarkdownUnit
-                        content={cardData.content}
-                        unit={unitRenderInfos[index]}
-                      />
-                    ) : null}
-                  </article>
-                ))}
-              </section>
-            ) : (
-              <article className="paper-scroll">
-                {unitRenderInfos[0] ? (
-                  <MarkdownUnit content={displayMarkdown} unit={unitRenderInfos[0]} />
-                ) : null}
-              </article>
-            )}
+            <MarkdownPages viewMode={viewMode} units={units} toc={toc} />
           </div>
         </div>
 
         {drawMode ? null : <LinkPreview scopeRef={docColRef} />}
 
-        {isPaged ? (
-          <div className="measure-host" ref={measureHostRef} aria-hidden="true">
-            <div className="paper-page measure-page">
-              <ReactMarkdown
-                components={markdownCodeComponents}
-                rehypePlugins={markdownRehypePlugins}
-                remarkPlugins={markdownRemarkPlugins}
-                urlTransform={markdownUrl}
-              >
-                {displayMarkdown}
-              </ReactMarkdown>
-            </div>
-          </div>
-        ) : null}
+        {isPaged ? <MeasureHost markdown={normalizedMarkdown} hostRef={measureHostRef} /> : null}
       </div>
     </div>
   )
