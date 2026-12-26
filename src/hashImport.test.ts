@@ -1,35 +1,28 @@
 import { describe, expect, it } from 'vitest'
 import { parseHashImport } from './hashImport'
 
-describe('parseHashImport', () => {
-  it('parses markdown text payloads', () => {
-    const payload = encodeURIComponent(
-      JSON.stringify({
-        name: 'note.md',
-        mime: 'text/markdown',
-        text: '# Hello',
-      }),
-    )
+const hashFor = (payload: unknown) =>
+  `#import=${encodeURIComponent(JSON.stringify(payload))}`
 
-    const doc = parseHashImport(`#import=${payload}`)
-    expect(doc?.fileName).toBe('note.md')
-    expect(doc?.source.format).toBe('markdown')
-    if (doc?.source.format === 'markdown') {
-      expect(doc.source.content).toBe('# Hello')
-    }
+describe('parseHashImport', () => {
+  it('reads text payloads', () => {
+    const file = parseHashImport(
+      hashFor({ name: 'note.md', mime: 'text/markdown', text: '# Blåbær' }),
+    )
+    expect(file?.fileName).toBe('note.md')
+    expect(new TextDecoder().decode(file?.data)).toBe('# Blåbær')
   })
 
-  it('parses pdf base64 payloads', () => {
-    const payload = encodeURIComponent(
-      JSON.stringify({
-        name: 'report.pdf',
-        mime: 'application/pdf',
-        base64: btoa('%PDF-1.4'),
-      }),
+  it('reads base64 payloads', () => {
+    const file = parseHashImport(
+      hashFor({ name: 'report.pdf', mime: 'application/pdf', base64: btoa('%PDF-1.4') }),
     )
+    expect(new TextDecoder().decode(file?.data)).toBe('%PDF-1.4')
+  })
 
-    const doc = parseHashImport(`#import=${payload}`)
-    expect(doc?.fileName).toBe('report.pdf')
-    expect(doc?.source.format).toBe('pdf')
+  it('ignores other fragments and damaged payloads', () => {
+    expect(parseHashImport('#a-heading')).toBeNull()
+    expect(parseHashImport('#import=%E0%A4%A')).toBeNull()
+    expect(parseHashImport(hashFor({ name: 'empty.md' }))).toBeNull()
   })
 })

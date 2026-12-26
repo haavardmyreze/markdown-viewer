@@ -12,7 +12,11 @@ export type PendingViewTransition = {
  * that lingers on a large/scrollable element would make every *later*,
  * unrelated transition (theme switch, going back) pay to re-snapshot it.
  */
-export function withViewTransition(apply: () => void): PendingViewTransition | undefined {
+export function withViewTransition(
+  apply: () => void,
+  /** Runs once `apply` is on screen, before the browser captures the new view. */
+  onApplied?: () => void,
+): PendingViewTransition | undefined {
   const reducedMotion =
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 
@@ -23,6 +27,7 @@ export function withViewTransition(apply: () => void): PendingViewTransition | u
   if (!reducedMotion && typeof doc.startViewTransition === 'function') {
     return doc.startViewTransition(() => {
       flushSync(apply)
+      onApplied?.()
     })
   }
 

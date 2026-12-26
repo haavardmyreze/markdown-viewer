@@ -5,7 +5,7 @@ $Script:ViewerOrigin = 'https://usd-pipeline-k7aa.vercel.app'
 
 # Files larger than this are served from a temporary localhost URL instead of
 # being embedded in the browser URL (.NET URI encoding tops out around 65 KB).
-$Script:MaxDataUrlFileBytes = 20kb
+$Script:MaxInlineFileBytes = 20kb
 
 # Files larger than this are rejected with a helpful error.
 $Script:MaxSupportedBytes = 24mb
@@ -56,6 +56,9 @@ $Script:AssociationLabel = 'Quiet Reader'
 
 # How long the temporary localhost server stays available for large files.
 $Script:LocalServerMinutes = 15
+
+# How long it stays after the viewer has fetched everything.
+$Script:LocalServerLingerSeconds = 60
 
 $Script:LauncherIconFile = 'quiet-reader.ico'
 $Script:LauncherScript = 'Open-InViewer.vbs'

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { PlusIcon } from './icons'
 
 type GlobalFileDropOverlayProps = {
-  onImportFile: (file: File) => void | Promise<void>
+  onImportFile: (file: File) => void
 }
 
 function isFileDrag(event: DragEvent) {
@@ -62,12 +62,17 @@ export function GlobalFileDropOverlay({ onImportFile }: GlobalFileDropOverlayPro
         return
       }
 
+      // The Import button takes drops itself.
+      const handled = event.defaultPrevented
       event.preventDefault()
       resetDrag()
+      if (handled) {
+        return
+      }
 
       const file = event.dataTransfer?.files?.[0]
       if (file) {
-        void onImportFile(file)
+        onImportFile(file)
       }
     }
 

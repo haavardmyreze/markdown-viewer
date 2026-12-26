@@ -2,6 +2,7 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   useCallback,
+  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -47,16 +48,17 @@ import {
 } from '../ui/paletteGroups'
 import type { LibraryDoc } from '../library'
 import { resolveCsvSelectionAnchor } from './csvCommentAnchors'
-import { buildCsvDocumentIndex, rowSectionFromId } from './csvDocument'
-import { getCsvCellHighlight } from './csvHighlights'
-import { cellMatchesQuery, searchCsv } from './csvSearch'
+import { CsvTable } from './CsvTable'
+import { buildCsvDocumentIndex, csvFullText, rowSectionFromId } from './csvDocument'
+import { CSV_ROW_HEIGHT, csvColumnWidths, isWindowedCsv, visibleCsvRows } from './csvRows'
+import { searchCsv } from './csvSearch'
 import {
   loadCsvWrapTextPreference,
   saveCsvWrapTextPreference,
-  shouldWrapCsvCell,
 } from './csvViewConfig'
 import {
   centerPanOnElement,
+  centerPanOnPoint,
   clampPan,
   fitSheetInViewport,
   stepZoomAtViewportCenter,
@@ -75,6 +77,8 @@ type CsvReaderProps = {
   onHome: () => void
   onOpenLibrary: (doc: LibraryDoc) => void
 }
+
+const COMMENT_SOURCE = { format: 'csv' as const }
 
 function canStartPan(event: ReactPointerEvent<HTMLDivElement>) {
   return event.button === 1
@@ -133,14 +137,6 @@ export default function CsvReader({
 
   const index = useMemo(() => buildCsvDocumentIndex(csvContent), [csvContent])
 
-  const commentSource = useMemo(
-    () => ({
-      format: 'csv' as const,
-      rows: index.rows,
-    }),
-    [index.rows],
-  )
-
   const {
     comments,
     activeCommentId,
@@ -148,13 +144,27 @@ export default function CsvReader({
     addComment,
     updateComment,
     deleteComment,
-  } = useDocumentComments(docKey, commentSource)
+  } = useDocumentComments(docKey, COMMENT_SOURCE)
 
   const trimmedSearchQuery = searchQuery.trim()
-  const searchResults = useMemo(
-    () => searchCsv(index, searchQuery),
-    [index, searchQuery],
+  // Typing stays ahead of searching in a large sheet.
+  const deferredQuery = useDeferredValue(trimmedSearchQuery)
+  const searchResults = useMemo(() => searchCsv(index, deferredQuery), [index, deferredQuery])
+  const fullText = useMemo(
+    () => (assistantOpen ? csvFullText(index) : ''),
+    [assistantOpen, index],
   )
+
+  const columnWidths = useMemo(
+    () => (isWindowedCsv(index) ? csvColumnWidths(index) : null),
+    [index],
+  )
+  // Where the first row starts within the sheet, for working out which rows
+  // are in view before they exist.
+  const [bodyTop, setBodyTop] = useState(0)
+  const { start: firstRow, end: endRow } = columnWidths
+    ? visibleCsvRows(viewport, window.innerHeight, bodyTop, index.rowCount)
+    : { start: 0, end: index.rowCount }
 
   const fitSheet = useCallback(() => {
     const sheet = sheetRef.current
@@ -183,33 +193,10 @@ export default function CsvReader({
 
     setViewport({
       zoom: 1,
-      panX: (viewportElement.clientWidth - sheet.offsetWidth) / 2,
-      panY: (viewportElement.clientHeight - sheet.offsetHeight) / 2,
+      panX: Math.max(40, (viewportElement.clientWidth - sheet.offsetWidth) / 2),
+      panY: Math.max(40, (viewportElement.clientHeight - sheet.offsetHeight) / 2),
     })
   }, [])
-
-  const stepZoom = useCallback((direction: 'in' | 'out') => {
-    const viewportElement = viewportRef.current
-    if (!viewportElement) {
-      return
-    }
-
-    setViewport((current) =>
-      stepZoomAtViewportCenter(current, direction, viewportElement.getBoundingClientRect()),
-    )
-  }, [])
-
-  const focusSearchInput = useCallback(() => {
-    window.requestAnimationFrame(() => searchInputRef.current?.focus())
-  }, [])
-
-  const askQuery = useCallback(
-    (text: string) => {
-      setAssistantPrefill({ text, tick: Date.now(), autoSend: true })
-      openPanel('assistant')
-    },
-    [openPanel],
-  )
 
   const clampViewportPan = useCallback((next: CsvViewportState): CsvViewportState => {
     const sheet = sheetRef.current
@@ -231,6 +218,33 @@ export default function CsvReader({
       ),
     }
   }, [])
+
+  const stepZoom = useCallback((direction: 'in' | 'out') => {
+    const viewportElement = viewportRef.current
+    if (!viewportElement) {
+      return
+    }
+
+    setViewport((current) =>
+      clampViewportPan(
+        stepZoomAtViewportCenter(current, direction, viewportElement.getBoundingClientRect()),
+      ),
+    )
+  }, [clampViewportPan])
+
+  const openComments = useCallback(() => openPanel('comments'), [openPanel])
+
+  const focusSearchInput = useCallback(() => {
+    window.requestAnimationFrame(() => searchInputRef.current?.focus())
+  }, [])
+
+  const askQuery = useCallback(
+    (text: string) => {
+      setAssistantPrefill({ text, tick: Date.now(), autoSend: true })
+      openPanel('assistant')
+    },
+    [openPanel],
+  )
 
   const inkNavigation = usePanZoomInkNavigation(viewportRef, setViewport, clampViewportPan)
   const inkBinding = useCsvInkBinding(
@@ -254,25 +268,52 @@ export default function CsvReader({
     }))
   }, [])
 
+  /** Works for rows that have not been drawn yet, too. */
+  const revealRow = useCallback(
+    (row: number, col?: number) => {
+      const viewportElement = viewportRef.current
+      if (!columnWidths || !viewportElement) {
+        focusElementInViewport(
+          document.getElementById(
+            col === undefined ? `csv-row-${row}` : `csv-cell-${row}-${col}`,
+          ),
+        )
+        return
+      }
+
+      const headers = sheetRef.current?.querySelectorAll<HTMLElement>('thead th')
+      const header = headers?.[(col ?? 0) + 1]
+      const table = header?.closest('table')
+      const x = (table?.offsetLeft ?? 0) + (header ? header.offsetLeft + header.offsetWidth / 2 : 0)
+      const y = bodyTop + (row + 0.5) * CSV_ROW_HEIGHT
+      setViewport((current) => {
+        const centered = centerPanOnPoint(x, y, viewportElement, current.zoom)
+        return clampViewportPan({
+          ...current,
+          panY: centered.panY,
+          panX: col === undefined ? current.panX : centered.panX,
+        })
+      })
+    },
+    [bodyTop, clampViewportPan, columnWidths, focusElementInViewport],
+  )
+
   const scrollToCell = useCallback(
     (row: number, col: number) => {
-      const cell = document.getElementById(`csv-cell-${row}-${col}`)
-      focusElementInViewport(cell)
+      revealRow(row, col)
       setActiveCellId(`csv-cell-${row}-${col}`)
     },
-    [focusElementInViewport],
+    [revealRow],
   )
 
   const navigateToSection = useCallback(
     (sectionId: string) => {
       const section = rowSectionFromId(sectionId)
       if (section) {
-        const rowElement = document.getElementById(`csv-row-${section.startRow}`)
-        focusElementInViewport(rowElement)
+        revealRow(section.startRow)
       }
-
     },
-    [focusElementInViewport],
+    [revealRow],
   )
 
   const resolveSelectionAnchor = useCallback(
@@ -329,20 +370,22 @@ export default function CsvReader({
         const delta = wheelZoomDelta(event.deltaY)
         setViewport((current) => {
           const nextZoom = clampPageZoom(current.zoom + delta)
-          return zoomAtPoint(
-            current.panX,
-            current.panY,
-            current.zoom,
-            nextZoom,
-            event.clientX,
-            event.clientY,
-            viewportElement.getBoundingClientRect(),
+          return clampViewportPan(
+            zoomAtPoint(
+              current.panX,
+              current.panY,
+              current.zoom,
+              nextZoom,
+              event.clientX,
+              event.clientY,
+              viewportElement.getBoundingClientRect(),
+            ),
           )
         })
       },
       { shouldHandle: () => !drawModeRef.current },
     )
-  }, [])
+  }, [clampViewportPan, drawModeRef])
 
   useEffect(() => {
     const viewportElement = viewportRef.current
@@ -418,6 +461,8 @@ export default function CsvReader({
     }
 
     const frame = window.requestAnimationFrame(() => {
+      const table = sheetRef.current?.querySelector('table')
+      setBodyTop((table?.offsetTop ?? 0) + (table?.tHead?.offsetHeight ?? 0))
       fitSheet()
     })
 
@@ -503,7 +548,7 @@ export default function CsvReader({
           </button>
         </div>
       </div>
-      <div className="settings-group">
+      <div className="settings-group" hidden={columnWidths !== null}>
         <p className="settings-label">Text</p>
         <div className="segmented">
           <button
@@ -601,7 +646,7 @@ export default function CsvReader({
       <DocAssistant
         open={assistantOpen}
         onClose={() => panels.close('assistant')}
-        markdown={index.fullText}
+        markdown={fullText}
         fileName={fileName}
         sections={index.sections}
         onNavigateToSection={navigateToSection}
@@ -610,6 +655,7 @@ export default function CsvReader({
 
       <DocComments
         open={commentsOpen}
+        onOpen={openComments}
         onClose={() => panels.close('comments')}
         docColRef={docColRef}
         markdown=""
@@ -699,68 +745,17 @@ export default function CsvReader({
                         {index.colCount} column{index.colCount === 1 ? '' : 's'}
                       </span>
                     </p>
-                    <table className={wrapText ? 'csv-table csv-table-wrap' : 'csv-table'}>
-                      <thead>
-                        <tr>
-                          <th className="csv-row-number-header" scope="col">
-                            #
-                          </th>
-                          {index.headers.map((header, col) => (
-                            <th
-                              key={`header-${col}`}
-                              scope="col"
-                              className={
-                                shouldWrapCsvCell(header, wrapText) ? 'csv-cell-wrap' : undefined
-                              }
-                            >
-                              {header}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {index.rows.map((row, rowIndex) => (
-                          <tr key={`row-${rowIndex}`} id={`csv-row-${rowIndex}`}>
-                            <th className="csv-row-number" scope="row">
-                              {rowIndex + 1}
-                            </th>
-                            {row.map((value, colIndex) => {
-                              const cellId = `csv-cell-${rowIndex}-${colIndex}`
-                              const isHit =
-                                trimmedSearchQuery.length > 0 &&
-                                cellMatchesQuery(value, trimmedSearchQuery)
-                              const isActive = activeCellId === cellId
-                              const { className: commentClass, commentId } = getCsvCellHighlight(
-                                rowIndex,
-                                colIndex,
-                                comments,
-                                activeCommentId,
-                              )
-
-                              return (
-                                <td
-                                  key={cellId}
-                                  id={cellId}
-                                  data-csv-row={rowIndex}
-                                  data-csv-col={colIndex}
-                                  data-comment-id={commentId || undefined}
-                                  className={[
-                                    isHit ? 'csv-cell-hit' : '',
-                                    isActive ? 'csv-cell-active' : '',
-                                    commentClass,
-                                    shouldWrapCsvCell(value, wrapText) ? 'csv-cell-wrap' : '',
-                                  ]
-                                    .filter(Boolean)
-                                    .join(' ')}
-                                >
-                                  {value || '\u00a0'}
-                                </td>
-                              )
-                            })}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                    <CsvTable
+                      index={index}
+                      columnWidths={columnWidths}
+                      start={firstRow}
+                      end={endRow}
+                      wrapText={wrapText}
+                      query={deferredQuery}
+                      activeCellId={activeCellId}
+                      comments={comments}
+                      activeCommentId={activeCommentId}
+                    />
                     {index.errors.length > 0 ? (
                       <div className="csv-parse-warnings" role="status">
                         <p>Parsed with {index.errors.length} warning(s):</p>

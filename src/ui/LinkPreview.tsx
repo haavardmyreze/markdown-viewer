@@ -1,3 +1,4 @@
+import { decodeFragment } from '../headings'
 import { type RefObject, useEffect, useRef, useState } from 'react'
 
 type PreviewState = {
@@ -90,7 +91,7 @@ export function LinkPreview({ scopeRef }: { scopeRef: RefObject<HTMLElement | nu
       window.clearTimeout(showTimer)
       showTimer = window.setTimeout(() => {
         const href = link.getAttribute('href') ?? ''
-        const id = decodeURIComponent(href.slice(1))
+        const id = decodeFragment(href.slice(1))
         if (!id) {
           return
         }

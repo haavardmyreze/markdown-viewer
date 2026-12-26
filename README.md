@@ -117,11 +117,10 @@ Then set **Open with → Quiet Reader → Always** for the file types you want. 
 Open a document and click **Ask** in the reader toolbar to chat about the current file, powered by Anthropic's Claude API.
 
 1. Create an API key at [console.anthropic.com](https://console.anthropic.com/)
-2. Run the app with `npm run dev` or `npm run preview` (Claude requests go through a built-in proxy to avoid browser CORS blocks)
-3. In connection settings, paste your API key, pick a model (default **Claude 3.5 Haiku**), and click **Test connection**
+2. In connection settings, paste your API key and pick a model (default **Claude Haiku 5.5**). The connection is tested as you go
 
-Your API key is stored in the browser's local storage on this machine only. Static hosting without a proxy cannot reach the Claude API from the browser — use the dev or preview server, or configure your own reverse proxy to `https://api.anthropic.com`.
+Your API key is stored in the browser's local storage on this machine only. The browser talks to `https://api.anthropic.com` directly; neither the key nor the document passes through the site that hosts the app.
 
-**Context mode:** the complete document is sent once per chat session and reused for follow-up questions.
+**Context mode:** documents up to about 300,000 characters are sent whole. For longer ones, each question brings along the passages that match it.
 
-**Prompt caching (Claude):** The document system prompt is marked for Anthropic prompt caching, so follow-up questions in the same session reuse cached context when the prompt is unchanged (especially in full-document mode). In dev mode, cache hit/miss stats are logged to the browser console.
+**Prompt caching (Claude):** The document system prompt is marked for Anthropic prompt caching, so follow-up questions in the same session reuse cached context when the prompt is unchanged.

@@ -8,6 +8,12 @@ GlobalWorkerOptions.workerSrc = new URL(
   import.meta.url,
 ).toString()
 
+/** CMaps, fallback fonts and image decoders, copied here by vite.config.ts. */
+export const PDF_ASSET_BASE = new URL(
+  `${import.meta.env.BASE_URL}pdfjs/`,
+  window.location.origin,
+).toString()
+
 // Safari didn't add ReadableStream async iteration until 16.4 (March 2023).
 // pdf.js's getTextContent() reads its own internal stream with a native
 // `for await...of`, so on older Safari it throws "undefined is not a

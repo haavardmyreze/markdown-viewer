@@ -1,11 +1,12 @@
 import type { DocumentFormat } from './types'
 import { isCodeFileName } from '../code/codeExtensions'
-import { isImageFileName } from '../image/imageFormat'
+import { imageKindFromBytes, isImageFileName } from '../image/imageFormat'
 
-const IMAGE_EXTENSION_PATTERN =
-  /\.(png|jpe?g|webp|gif|bmp|avif|tiff?|exr|hdr)$/i
+function knownFormatFromFileName(fileName: string): DocumentFormat | null {
+  if (/\.(md|markdown)$/i.test(fileName)) {
+    return 'markdown'
+  }
 
-export function detectFormatFromFileName(fileName: string): DocumentFormat {
   if (/\.pdf$/i.test(fileName)) {
     return 'pdf'
   }
@@ -34,10 +35,11 @@ export function detectFormatFromFileName(fileName: string): DocumentFormat {
     return 'code'
   }
 
-  return 'markdown'
+  return null
 }
 
-function detectFormatFromDataMime(mime: string): DocumentFormat | null {
+/** Null when the type says nothing useful about the format. */
+export function detectFormatFromMime(mime: string): DocumentFormat | null {
   const normalized = mime.toLowerCase().split(';')[0]?.trim() ?? ''
 
   if (normalized === 'application/pdf') {
@@ -97,85 +99,64 @@ function detectFormatFromDataMime(mime: string): DocumentFormat | null {
     return 'code'
   }
 
-  if (
-    normalized === 'text/markdown' ||
-    normalized === 'text/plain' ||
-    normalized === 'application/octet-stream'
-  ) {
+  if (normalized === 'text/markdown') {
     return 'markdown'
   }
 
   return null
 }
 
-export function detectFormatFromSrc(src: string, fileName?: string): DocumentFormat {
-  if (fileName) {
-    return detectFormatFromFileName(fileName)
-  }
+function startsWithAscii(bytes: Uint8Array, text: string, offset = 0) {
+  return [...text].every((char, index) => bytes[offset + index] === char.charCodeAt(0))
+}
 
-  if (src.startsWith('data:')) {
-    const mime = /^data:([^,]+)/i.exec(src)?.[1]
-    if (mime) {
-      const fromMime = detectFormatFromDataMime(mime)
-      if (fromMime) {
-        return fromMime
-      }
-    }
-  }
-
-  try {
-    const url = new URL(src)
-    if (url.protocol === 'data:') {
-      const fromMime = detectFormatFromDataMime(url.pathname)
-      if (fromMime) {
-        return fromMime
-      }
-    }
-
-    if (/\.pdf$/i.test(url.pathname)) {
+function detectFormatFromBytes(data: ArrayBuffer): DocumentFormat | null {
+  // The PDF header may sit anywhere in the first kilobyte.
+  const head = new Uint8Array(data, 0, Math.min(data.byteLength, 1024))
+  for (let index = 0; index + 5 <= head.length; index += 1) {
+    if (head[index] === 0x25 && startsWithAscii(head, '%PDF-', index)) {
       return 'pdf'
     }
-    if (/\.csv$/i.test(url.pathname)) {
-      return 'csv'
-    }
-    if (/\.xlsx?$/i.test(url.pathname)) {
-      return 'excel'
-    }
-    if (/\.docx$/i.test(url.pathname)) {
+  }
+
+  if (imageKindFromBytes(data)) {
+    return 'image'
+  }
+
+  if (startsWithAscii(head, 'PK')) {
+    // The part names of an Office file are stored uncompressed in its
+    // directory, at the end of the zip.
+    const directory = new TextDecoder('latin1').decode(
+      new Uint8Array(data, Math.max(0, data.byteLength - 262_144)),
+    )
+    if (directory.includes('word/document')) {
       return 'docx'
     }
-    if (/\.pptx$/i.test(url.pathname)) {
+    if (directory.includes('ppt/presentation')) {
       return 'pptx'
     }
-    if (IMAGE_EXTENSION_PATTERN.test(url.pathname)) {
-      return 'image'
-    }
-    if (isCodeFileName(url.pathname)) {
-      return 'code'
-    }
-  } catch {
-    if (/\.pdf$/i.test(src)) {
-      return 'pdf'
-    }
-    if (/\.csv$/i.test(src)) {
-      return 'csv'
-    }
-    if (/\.xlsx?$/i.test(src)) {
+    if (directory.includes('xl/workbook')) {
       return 'excel'
-    }
-    if (/\.docx$/i.test(src)) {
-      return 'docx'
-    }
-    if (/\.pptx$/i.test(src)) {
-      return 'pptx'
-    }
-    if (IMAGE_EXTENSION_PATTERN.test(src)) {
-      return 'image'
-    }
-    if (isCodeFileName(src)) {
-      return 'code'
     }
   }
 
-  return 'markdown'
+  return null
+}
+
+/**
+ * What a file is: by its name when that says, then by what the server called
+ * it, then by its first bytes. Links such as `/download?id=7` have no
+ * extension, and would otherwise all open as Markdown.
+ */
+export function detectFormat(
+  fileName: string,
+  data: ArrayBuffer,
+  mime = '',
+): DocumentFormat {
+  return (
+    knownFormatFromFileName(fileName) ??
+    detectFormatFromMime(mime) ??
+    detectFormatFromBytes(data) ??
+    'markdown'
+  )
 }

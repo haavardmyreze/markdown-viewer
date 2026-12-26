@@ -1,7 +1,9 @@
 import {
+  type CSSProperties,
+  type FormEvent,
   useCallback,
+  useDeferredValue,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -14,9 +16,7 @@ import { type Theme, type ThemePreference } from '../theme'
 import {
   applyZoomKeyboardShortcut,
   attachDocumentZoomWheel,
-  clampPageZoom,
   isEditableKeyboardTarget,
-  stepPageZoom,
 } from '../readerConfig'
 import { ReaderTopbar, type TopbarAction } from '../ui/ReaderTopbar'
 import { useDocumentShell } from '../ui/useDocumentShell'
@@ -27,7 +27,7 @@ import { CommandPalette } from '../ui/CommandPalette'
 import { InkAnnotation } from '../ui/InkAnnotation'
 import { LaserPointer } from '../ui/LaserPointer'
 import { SelectionMenu } from '../ui/SelectionMenu'
-import { TocRail } from '../ui/TocRail'
+import { MAX_TICKS, TocRail } from '../ui/TocRail'
 import {
   createAskTopbarAction,
   createCommentsTopbarAction,
@@ -45,33 +45,56 @@ import {
   sectionsPaletteGroup,
   themePaletteGroup,
 } from '../ui/paletteGroups'
-import {
-  currentScrollProgress,
-  loadReadingPosition,
-  saveReadingPosition,
-} from '../readingPosition'
 import type { LibraryDoc } from '../library'
+import { condensedActiveId, condenseSections } from '../ui/condenseSections'
 import { resolvePdfSelectionAnchor } from './pdfCommentAnchors'
-import {
-  buildPdfDocumentIndex,
-  loadPdfDocument,
-  pageNumberFromSectionId,
-  type PdfDocumentIndex,
-} from './pdfDocument'
 import PdfPage from './PdfPage'
-import { searchPdfPages } from './pdfSearch'
+import { PdfPageControl } from './PdfPageControl'
+import { clearPdfSearchCache, searchPdfPages } from './pdfSearch'
 import { usePdfSectionThumbnails } from './pdfThumbnails'
-import { computeFitZoom, findActiveSectionForPage } from './pdfViewUtils'
+import { findActiveSection } from './pdfViewUtils'
+import { pageNumberFromSectionId } from './pdfDocument'
+import { usePdfDocument, type PdfPasswordRequest } from './usePdfDocument'
+import { usePdfViewport } from './usePdfViewport'
 
 type PdfReaderProps = {
   fileName: string
   docKey: string
-  pdfSource: ArrayBuffer | string
+  pdfSource: ArrayBuffer
   theme: Theme
   themePreference: ThemePreference
   onSelectTheme: (preference: ThemePreference) => void
   onHome: () => void
   onOpenLibrary: (doc: LibraryDoc) => void
+}
+
+const MATCH_WIDTHS_KEY = 'mdv-pdf-match-widths'
+const COMMENT_SOURCE = { format: 'pdf' as const }
+
+function loadMatchWidths() {
+  try {
+    return localStorage.getItem(MATCH_WIDTHS_KEY) !== 'false'
+  } catch {
+    return true
+  }
+}
+
+function PasswordForm({ request }: { request: PdfPasswordRequest }) {
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    request.submit(String(new FormData(event.currentTarget).get('password') ?? ''))
+  }
+
+  return (
+    <form className="pdf-password-form" onSubmit={onSubmit}>
+      <h1>This PDF is protected</h1>
+      <p>{request.incorrect ? 'That password did not work.' : 'Enter its password to open it.'}</p>
+      <input type="password" name="password" aria-label="PDF password" autoFocus />
+      <button type="submit" className="ghost-button">
+        Open
+      </button>
+    </form>
+  )
 }
 
 export default function PdfReader({
@@ -86,16 +109,12 @@ export default function PdfReader({
 }: PdfReaderProps) {
   const docColRef = useRef<HTMLDivElement | null>(null)
   const readerRootRef = useRef<HTMLDivElement | null>(null)
-  const docStageRef = useRef<HTMLDivElement | null>(null)
+  const stackRef = useRef<HTMLElement | null>(null)
   const searchInputRef = useRef<HTMLInputElement | null>(null)
-  const positionReadyRef = useRef(false)
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState('')
-  const [pdf, setPdf] = useState<Awaited<ReturnType<typeof loadPdfDocument>> | null>(null)
-  const [index, setIndex] = useState<PdfDocumentIndex | null>(null)
-  const [pageZoom, setPageZoom] = useState(1.1)
+  const revealTimerRef = useRef(0)
   const [searchQuery, setSearchQuery] = useState('')
-  const [activeSectionId, setActiveSectionId] = useState('')
+  const [searchIndex, setSearchIndex] = useState(-1)
+  const [matchWidths, setMatchWidths] = useState(loadMatchWidths)
   const [tocOpen, setTocOpen] = useState(false)
   const [externalDraft, setExternalDraft] = useState<{
     anchor: CommentAnchor
@@ -106,15 +125,8 @@ export default function PdfReader({
     tick: number
   } | null>(null)
 
-  const {
-    panels,
-    closeAllPanels,
-    openPanel,
-    searchOpen,
-    commentsOpen,
-    assistantOpen,
-    present,
-  } = useDocumentShell()
+  const { panels, openPanel, searchOpen, commentsOpen, assistantOpen, present } =
+    useDocumentShell()
   const {
     drawMode,
     laserMode,
@@ -125,15 +137,22 @@ export default function PdfReader({
     exitPresentationMode,
     drawModeRef,
   } = present
-  const inkBinding = usePdfInkBinding(docColRef, pageZoom)
 
-  const commentSource = useMemo(
-    () => ({
-      format: 'pdf' as const,
-      pageTexts: index?.pages.map((page) => page.text) ?? [],
-    }),
-    [index],
-  )
+  const { pdf, sizes, sections, pageTexts, password, error } = usePdfDocument(pdfSource)
+  const {
+    layout,
+    zoom,
+    rasterZoom,
+    fit,
+    range,
+    current,
+    changeZoom,
+    applyFit,
+    stepZoom,
+    wheelZoom,
+    goTo,
+  } = usePdfViewport(stackRef, docKey, sizes, { matchWidths, railOpen: commentsOpen })
+  const inkBinding = usePdfInkBinding(docColRef, zoom || 1)
 
   const {
     comments,
@@ -142,66 +161,48 @@ export default function PdfReader({
     addComment,
     updateComment,
     deleteComment,
-  } = useDocumentComments(docKey, commentSource)
+  } = useDocumentComments(docKey, COMMENT_SOURCE)
 
+  const activeSectionId = useMemo(
+    () => findActiveSection(sections, current.page, current.y),
+    [current, sections],
+  )
   // Outline-less PDFs fall back to one section per page, where the page
   // number is all the label ever says — the thumbnail carries that, so the
   // number shrinks to a caption beside it.
-  const railSections = useMemo(() => {
-    if (!index) {
-      return []
-    }
-
-    return index.sections.map((section) => {
-      const pageOnly = /^pdf-page-(\d+)$/.exec(section.id)
-      return pageOnly ? { ...section, text: pageOnly[1] } : section
-    })
-  }, [index])
-
+  const railSections = useMemo(
+    () =>
+      condenseSections(sections, MAX_TICKS).map((section) =>
+        section.id.startsWith('pdf-page-') ? { ...section, text: String(section.page) } : section,
+      ),
+    [sections],
+  )
   const sectionThumbnails = usePdfSectionThumbnails(pdf, railSections, tocOpen)
 
-  const trimmedSearchQuery = searchQuery.trim()
+  const trimmedSearchQuery = useDeferredValue(searchQuery.trim())
   const searchResults = useMemo(
-    () => (index ? searchPdfPages(index.pages, searchQuery) : []),
-    [index, searchQuery],
+    () => searchPdfPages(pageTexts, trimmedSearchQuery),
+    [pageTexts, trimmedSearchQuery],
+  )
+  const ready = sizes.length > 0
+  const readingText = sizes.length > 0 && pageTexts.length < sizes.length
+  useEffect(() => clearPdfSearchCache, [])
+
+  const fullText = useMemo(
+    () =>
+      assistantOpen
+        ? pageTexts.map((text, index) => `### [Page ${index + 1}](#pdf-page-${index + 1})\n${text}`).join('\n\n')
+        : '',
+    [assistantOpen, pageTexts],
   )
 
-  const applyFitZoom = useCallback(
-    (mode: 'width' | 'height') => {
-      if (!index || !docColRef.current) {
-        return
-      }
-
-      const containerWidth = docColRef.current.clientWidth
-      const containerHeight = docStageRef.current?.clientHeight ?? window.innerHeight
-      setPageZoom(
-        clampPageZoom(
-          computeFitZoom(
-            index.basePageWidth,
-            index.basePageHeight,
-            containerWidth,
-            containerHeight,
-            mode,
-          ),
-        ),
-      )
-    },
-    [index],
-  )
-
-  // Fit-to-width is the natural default zoom for a freshly opened PDF.
-  useLayoutEffect(() => {
-    if (index) {
-      applyFitZoom('width')
-    }
-  }, [index, applyFitZoom])
-
-  const stepZoom = useCallback((direction: 'in' | 'out') => {
-    setPageZoom((current) => stepPageZoom(current, direction))
-  }, [])
+  const openComments = useCallback(() => openPanel('comments'), [openPanel])
 
   const focusSearchInput = useCallback(() => {
-    window.requestAnimationFrame(() => searchInputRef.current?.focus())
+    window.requestAnimationFrame(() => {
+      searchInputRef.current?.focus()
+      searchInputRef.current?.select()
+    })
   }, [])
 
   const captureThumbnail = useCallback(
@@ -209,96 +210,28 @@ export default function PdfReader({
     [docKey],
   )
 
+  const toggleMatchWidths = (next: boolean) => {
+    setMatchWidths(next)
+    try {
+      localStorage.setItem(MATCH_WIDTHS_KEY, String(next))
+    } catch {
+      // ignore persistence errors (e.g. private mode)
+    }
+  }
+
   useEffect(() => {
-    const root = readerRootRef.current
+    // The loading screen has no reader root; attach once the reader is up.
+    const root = ready ? readerRootRef.current : null
     if (!root) {
       return
     }
 
-    return attachDocumentZoomWheel(root, (direction) => {
-      if (drawModeRef.current) {
-        return
+    return attachDocumentZoomWheel(root, (_direction, event) => {
+      if (!drawModeRef.current) {
+        wheelZoom(event)
       }
-      stepZoom(direction)
     })
-  }, [index, stepZoom])
-
-  useEffect(() => {
-    let cancelled = false
-    setLoading(true)
-    setLoadError('')
-
-    const load = async () => {
-      try {
-        const loadedPdf = await loadPdfDocument(pdfSource)
-        const builtIndex = await buildPdfDocumentIndex(loadedPdf)
-        if (cancelled) {
-          return
-        }
-
-        setPdf(loadedPdf)
-        setIndex(builtIndex)
-        setActiveSectionId(builtIndex.sections[0]?.id ?? 'pdf-page-1')
-      } catch (error) {
-        if (!cancelled) {
-          setLoadError(error instanceof Error ? error.message : 'Could not load PDF.')
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false)
-        }
-      }
-    }
-
-    void load()
-
-    return () => {
-      cancelled = true
-    }
-  }, [pdfSource])
-
-  useEffect(() => {
-    closeAllPanels()
-    setSearchQuery('')
-  }, [docKey, pdfSource, closeAllPanels])
-
-  // Restore the last reading position once the document index is ready.
-  useEffect(() => {
-    if (!index) {
-      return
-    }
-
-    positionReadyRef.current = false
-    const saved = window.location.hash ? null : loadReadingPosition(docKey)
-    if (saved?.anchorId) {
-      const pageNumber = pageNumberFromSectionId(saved.anchorId)
-      window.requestAnimationFrame(() => {
-        window.requestAnimationFrame(() => {
-          document
-            .getElementById(`pdf-page-${pageNumber}`)
-            ?.scrollIntoView({ behavior: 'auto', block: 'start' })
-          setActiveSectionId(saved.anchorId)
-        })
-      })
-    }
-
-    const timer = window.setTimeout(() => {
-      positionReadyRef.current = true
-    }, 1200)
-    return () => window.clearTimeout(timer)
-  }, [index, docKey])
-
-  // Remember the current page/section per document.
-  useEffect(() => {
-    if (!positionReadyRef.current || !activeSectionId) {
-      return
-    }
-    saveReadingPosition(docKey, {
-      anchorId: activeSectionId,
-      progress: currentScrollProgress(),
-      updatedAt: Date.now(),
-    })
-  }, [activeSectionId, docKey])
+  }, [drawModeRef, ready, wheelZoom])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -306,7 +239,13 @@ export default function PdfReader({
         return
       }
 
-      if (event.key === '/' && !isEditableKeyboardTarget(event.target)) {
+      // The browser's own find only sees the few pages that are mounted.
+      const findShortcut =
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'f'
+      if (findShortcut || (event.key === '/' && !isEditableKeyboardTarget(event.target))) {
         event.preventDefault()
         openPanel('search')
         focusSearchInput()
@@ -315,87 +254,81 @@ export default function PdfReader({
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [focusSearchInput, openPanel, stepZoom])
+  }, [drawModeRef, focusSearchInput, openPanel, stepZoom])
 
-  useEffect(() => {
-    const root = docColRef.current
-    if (!root || !index) {
-      return
-    }
-
-    const pages = Array.from(root.querySelectorAll<HTMLElement>('.pdf-page[data-pdf-page]'))
-    if (pages.length === 0) {
-      return
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (drawModeRef.current) {
-          return
-        }
-
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((left, right) => right.intersectionRatio - left.intersectionRatio)
-
-        const topEntry = visible[0]
-        if (!topEntry?.target) {
-          return
-        }
-
-        const pageNumber = Number((topEntry.target as HTMLElement).dataset.pdfPage)
-        if (!pageNumber) {
-          return
-        }
-
-        setActiveSectionId(findActiveSectionForPage(index.sections, pageNumber))
-      },
-      {
-        threshold: [0.2, 0.4, 0.6],
-        rootMargin: '-18% 0px -58% 0px',
-      },
-    )
-
-    for (const page of pages) {
-      observer.observe(page)
-    }
-
-    return () => observer.disconnect()
-  }, [index, pageZoom, pdf?.numPages])
-
-  const navigateToSection = useCallback((sectionId: string) => {
-    const pageNumber = pageNumberFromSectionId(sectionId)
-    const pageElement = document.getElementById(`pdf-page-${pageNumber}`)
-    pageElement?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    setActiveSectionId(sectionId)
-  }, [])
-
-  const resolveSelectionAnchor = useCallback(
-    (selection: Selection, scope: HTMLElement) => {
-      if (!index) {
-        return null
+  /** Go to a page, then to the highlight on it once the page has its text. */
+  const revealOnPage = useCallback(
+    (page: number, selector: string) => {
+      window.clearTimeout(revealTimerRef.current)
+      const mounted = document.querySelector(`#pdf-page-${page} ${selector}`)
+      if (!mounted) {
+        goTo({ page, y: 0 })
       }
 
-      return resolvePdfSelectionAnchor(selection, scope, index.pages)
+      const deadline = Date.now() + 3000
+      const look = () => {
+        const hit = document.querySelector<HTMLElement>(`#pdf-page-${page} ${selector}`)
+        if (hit) {
+          const rect = hit.getBoundingClientRect()
+          if (rect.top < 100 || rect.bottom > window.innerHeight - 60) {
+            hit.scrollIntoView({ block: 'center', behavior: mounted ? 'smooth' : 'instant' })
+          }
+        } else if (Date.now() < deadline) {
+          revealTimerRef.current = window.setTimeout(look, 60)
+        }
+      }
+      look()
     },
-    [index],
+    [goTo],
+  )
+  useEffect(() => () => window.clearTimeout(revealTimerRef.current), [])
+
+  const openSearchResult = useCallback(
+    (index: number) => {
+      const result = searchResults[index]
+      if (result) {
+        setSearchIndex(index)
+        revealOnPage(result.page, '.pdf-search-hit')
+      }
+    },
+    [revealOnPage, searchResults],
+  )
+
+  const stepSearch = useCallback(
+    (direction: 1 | -1) => {
+      const count = searchResults.length
+      if (count === 0) {
+        return
+      }
+      // The first step starts from the page being read, not from page 1.
+      const next =
+        searchIndex >= 0
+          ? searchIndex + direction
+          : Math.max(0, searchResults.findIndex((result) => result.page >= current.page))
+      openSearchResult((next + count) % count)
+    },
+    [current.page, openSearchResult, searchIndex, searchResults],
+  )
+
+  const navigateToSection = useCallback(
+    (sectionId: string) => {
+      const section = sections.find((entry) => entry.id === sectionId)
+      const page = section ? section.page : pageNumberFromSectionId(sectionId)
+      if (page) {
+        goTo(section ?? { page, y: 0 })
+      }
+    },
+    [goTo, sections],
   )
 
   const scrollToAnchor = useCallback(
     (commentId: string, anchor: CommentAnchor) => {
       if (anchor.kind === 'pdf') {
-        const pageElement = document.getElementById(`pdf-page-${anchor.page}`)
-        pageElement?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        revealOnPage(anchor.page, `[data-comment-id="${CSS.escape(commentId)}"]`)
       }
-
       setActiveCommentId(commentId)
     },
-    [setActiveCommentId],
-  )
-
-  const handleAddComment = useCallback(
-    (anchor: CommentAnchor, body: string) => addComment(anchor, body),
-    [addComment],
+    [revealOnPage, setActiveCommentId],
   )
 
   // Selection menu: resolve the anchor before comment mode re-renders the
@@ -403,24 +336,14 @@ export default function PdfReader({
   const commentOnSelection = useCallback(() => {
     const scope = docColRef.current
     const selection = window.getSelection()
-    if (
-      !scope ||
-      !selection ||
-      selection.isCollapsed ||
-      selection.rangeCount === 0 ||
-      !index
-    ) {
-      return
-    }
-
-    const anchor = resolvePdfSelectionAnchor(selection, scope, index.pages)
+    const anchor = scope && selection ? resolvePdfSelectionAnchor(selection, scope) : null
     if (!anchor) {
       return
     }
 
     setExternalDraft({ anchor, tick: Date.now() })
     openPanel('comments')
-  }, [index, openPanel])
+  }, [openPanel])
 
   const askAboutSelection = useCallback(
     (text: string) => {
@@ -434,25 +357,26 @@ export default function PdfReader({
     [openPanel],
   )
 
-  if (loading) {
-    return (
-      <div className="reader-root">
-        <div className="pdf-loading-shell">
-          <p>Loading PDF…</p>
-        </div>
-      </div>
-    )
-  }
+  const goToPage = useCallback((page: number) => goTo({ page, y: 0 }), [goTo])
 
-  if (loadError || !pdf || !index) {
+  if (error || password || sizes.length === 0) {
     return (
       <div className="reader-root">
+        <ReaderTopbar fileName={fileName} onHome={onHome} actions={[]} />
         <div className="pdf-loading-shell">
-          <h1>Unable to load PDF</h1>
-          <p>{loadError || 'Unknown error.'}</p>
-          <button type="button" className="ghost-button" onClick={onHome}>
-            Back to library
-          </button>
+          {error ? (
+            <div>
+              <h1>Unable to load PDF</h1>
+              <p>{error}</p>
+              <button type="button" className="ghost-button" onClick={onHome}>
+                Back to library
+              </button>
+            </div>
+          ) : password ? (
+            <PasswordForm request={password} />
+          ) : (
+            <p>Loading PDF…</p>
+          )}
         </div>
       </div>
     )
@@ -472,37 +396,65 @@ export default function PdfReader({
     createPresentTopbarAction(presentActive, togglePresent),
   ]
 
+  const mixedSizes = sizes.some((size) => Math.abs(size.width - sizes[0].width) > 1)
+  const fitButton = (mode: 'width' | 'height', label: string) => (
+    <button
+      type="button"
+      className={fit === mode ? 'seg active' : 'seg'}
+      onClick={() => applyFit(mode)}
+    >
+      {label}
+    </button>
+  )
+
   const settingsContent = (
     <>
       <div className="settings-group">
         <p className="settings-label">Zoom</p>
         <div className="zoom-controls">
-          <button type="button" className="seg" onClick={() => stepZoom('out')}>
+          <button type="button" className="seg" aria-label="Zoom out" onClick={() => stepZoom('out')}>
             −
           </button>
-          <span>{Math.round(pageZoom * 100)}%</span>
-          <button type="button" className="seg" onClick={() => stepZoom('in')}>
+          <span>{Math.round(zoom * 100)}%</span>
+          <button type="button" className="seg" aria-label="Zoom in" onClick={() => stepZoom('in')}>
             +
           </button>
         </div>
         <div className="pdf-fit-actions">
-          <button type="button" className="seg" onClick={() => applyFitZoom('width')}>
-            Fit width
-          </button>
-          <button type="button" className="seg" onClick={() => applyFitZoom('height')}>
-            Fit height
-          </button>
-          <button type="button" className="seg" onClick={() => setPageZoom(clampPageZoom(1))}>
+          {fitButton('width', 'Fit width')}
+          {fitButton('height', 'Fit height')}
+          <button type="button" className="seg" onClick={() => changeZoom(1)}>
             100%
           </button>
         </div>
       </div>
+      {mixedSizes ? (
+        <div className="settings-group">
+          <p className="settings-label">Page sizes</p>
+          <div className="segmented">
+            <button
+              type="button"
+              className={matchWidths ? 'seg active' : 'seg'}
+              onClick={() => toggleMatchWidths(true)}
+            >
+              Same width
+            </button>
+            <button
+              type="button"
+              className={matchWidths ? 'seg' : 'seg active'}
+              onClick={() => toggleMatchWidths(false)}
+            >
+              Original
+            </button>
+          </div>
+        </div>
+      ) : null}
       <ThemePicker preference={themePreference} onSelect={onSelectTheme} />
     </>
   )
 
   const paletteGroups = [
-    sectionsPaletteGroup(index.sections, navigateToSection),
+    sectionsPaletteGroup(sections, navigateToSection),
     actionsPaletteGroup([
       {
         id: 'search',
@@ -531,13 +483,13 @@ export default function PdfReader({
         id: 'fit-width',
         title: 'Zoom: Fit width',
         keywords: 'zoom scale',
-        action: () => applyFitZoom('width'),
+        action: () => applyFit('width'),
       },
       {
         id: 'fit-height',
         title: 'Zoom: Fit height',
         keywords: 'zoom scale',
-        action: () => applyFitZoom('height'),
+        action: () => applyFit('height'),
       },
       {
         id: 'library',
@@ -588,7 +540,7 @@ export default function PdfReader({
       />
       <TocRail
         sections={railSections}
-        activeId={activeSectionId}
+        activeId={condensedActiveId(sections, railSections, activeSectionId)}
         hidden={commentsOpen || drawMode}
         thumbnails={sectionThumbnails}
         onNavigate={navigateToSection}
@@ -605,26 +557,27 @@ export default function PdfReader({
       <DocAssistant
         open={assistantOpen}
         onClose={() => panels.close('assistant')}
-        markdown={index.fullText}
+        markdown={fullText}
         fileName={fileName}
-        sections={index.sections}
+        sections={sections}
         onNavigateToSection={navigateToSection}
         prefill={assistantPrefill}
       />
 
       <DocComments
         open={commentsOpen}
+        onOpen={openComments}
         onClose={() => panels.close('comments')}
         docColRef={docColRef}
         markdown=""
-        toc={index.sections}
+        toc={sections}
         comments={comments}
         activeCommentId={activeCommentId}
         setActiveCommentId={setActiveCommentId}
-        onAddComment={handleAddComment}
+        onAddComment={addComment}
         onUpdateComment={updateComment}
         onDeleteComment={deleteComment}
-        resolveSelectionAnchor={resolveSelectionAnchor}
+        resolveSelectionAnchor={resolvePdfSelectionAnchor}
         scrollToAnchor={scrollToAnchor}
         externalDraft={externalDraft}
       />
@@ -633,42 +586,68 @@ export default function PdfReader({
         open={searchOpen}
         onClose={() => panels.close('search')}
         query={searchQuery}
-        onQueryChange={setSearchQuery}
+        onQueryChange={(query) => {
+          setSearchQuery(query)
+          setSearchIndex(-1)
+        }}
         inputRef={searchInputRef}
-        placeholder="Search pages"
+        placeholder={
+          readingText
+            ? `Search pages (${Math.round((pageTexts.length / sizes.length) * 100)}% read)`
+            : 'Search pages'
+        }
         resultNoun="page"
         results={searchResults}
-        onSelect={(result) => navigateToSection(result.id)}
+        activeResultId={searchResults[searchIndex]?.id}
+        find={{
+          count: searchResults.length,
+          index: Math.max(0, searchIndex),
+          onStep: stepSearch,
+        }}
+        onSelect={(result) =>
+          openSearchResult(searchResults.findIndex((entry) => entry.id === result.id))
+        }
       />
 
       <div
-        className="reader-canvas"
+        className="reader-canvas reader-canvas-pdf"
         data-theme={theme}
         data-comment-mode={commentsOpen ? 'true' : undefined}
+        style={{ '--pdf-stack-width': `${layout.width * zoom}px` } as CSSProperties}
       >
-        <div className="doc-stage" ref={docStageRef}>
+        <div className="doc-stage">
           <div
             className={commentsOpen ? 'doc-col comment-mode pdf-doc-col' : 'doc-col pdf-doc-col'}
             ref={docColRef}
           >
-            <section className="pdf-page-stack">
-              {index.pages.map((page) => (
-                <PdfPage
-                  key={`page-${page.pageNumber}`}
-                  pdf={pdf}
-                  pageNumber={page.pageNumber}
-                  scale={pageZoom}
-                  searchQuery={trimmedSearchQuery}
-                  comments={comments}
-                  activeCommentId={activeCommentId}
-                  commentsOpen={commentsOpen}
-                  onRendered={page.pageNumber === 1 ? captureThumbnail : undefined}
-                />
-              ))}
+            <section
+              className="pdf-page-stack"
+              ref={stackRef}
+              style={{ width: layout.width * zoom, height: layout.height * zoom }}
+            >
+              {pdf && zoom > 0
+                ? layout.pages.slice(range[0], range[1] + 1).map((box) => (
+                    <PdfPage
+                      key={box.pageNumber}
+                      pdf={pdf}
+                      box={box}
+                      zoom={zoom}
+                      rasterZoom={rasterZoom}
+                      searchQuery={searchOpen ? trimmedSearchQuery : ''}
+                      comments={comments}
+                      activeCommentId={activeCommentId}
+                      onNavigate={goTo}
+                      onRendered={box.pageNumber === 1 ? captureThumbnail : undefined}
+                    />
+                  ))
+                : null}
             </section>
           </div>
         </div>
       </div>
+      {drawMode || laserMode || sizes.length < 2 ? null : (
+        <PdfPageControl page={current.page} numPages={sizes.length} onGoToPage={goToPage} />
+      )}
     </div>
   )
 }

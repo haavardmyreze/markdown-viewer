@@ -6,6 +6,8 @@ export type ReadingPosition = {
   anchorId: string
   /** 0–1 scroll progress at save time. */
   progress: number
+  /** 0–1 distance into the anchor, for anchors as tall as a page. */
+  offset?: number
   updatedAt: number
 }
 
@@ -37,6 +39,10 @@ export function loadReadingPosition(docKey: string): ReadingPosition | null {
         typeof parsed.progress === 'number'
           ? Math.min(1, Math.max(0, parsed.progress))
           : 0,
+      offset:
+        typeof parsed.offset === 'number'
+          ? Math.min(1, Math.max(0, parsed.offset))
+          : undefined,
       updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
     }
   } catch {

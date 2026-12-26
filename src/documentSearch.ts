@@ -1,4 +1,5 @@
-import { headingId } from './headings'
+import { extractToc } from './markdown/toc'
+import { foldText, foldedMatches } from './text/foldText'
 
 export type SearchSection = {
   id: string
@@ -67,7 +68,7 @@ function compactWhitespace(value: string) {
 
 function tokenizeQuery(query: string) {
   return normalizeSearchText(query)
-    .replace(/[^\w\s-]/g, ' ')
+    .replace(/[^\p{L}\p{N}_\s-]/gu, ' ')
     .split(/\s+/)
     .filter((token) => token.length >= 2 && !STOP_WORDS.has(token))
 }
@@ -98,7 +99,7 @@ function countWholeWordOccurrences(haystack: string, needle: string) {
   }
 
   const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const pattern = new RegExp(`(^|[^\\w])${escaped}(?=$|[^\\w])`, 'g')
+  const pattern = new RegExp(`(^|[^\\p{L}\\p{N}_])${escaped}(?=$|[^\\p{L}\\p{N}_])`, 'gu')
   return [...haystack.matchAll(pattern)].length
 }
 
@@ -108,7 +109,7 @@ function hasWholePhraseMatch(haystack: string, phrase: string) {
   }
 
   const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const pattern = new RegExp(`(^|[^\\w])${escaped}(?=$|[^\\w])`)
+  const pattern = new RegExp(`(^|[^\\p{L}\\p{N}_])${escaped}(?=$|[^\\p{L}\\p{N}_])`, 'u')
   return pattern.test(haystack)
 }
 
@@ -124,22 +125,18 @@ function sliceSnippet(text: string, matchIndex: number, matchLength: number) {
   return `${prefix}${text.slice(start, end).trim()}${suffix}`
 }
 
-function buildSnippet(body: string, normalizedBody: string, normalizedQuery: string, tokens: string[]) {
+function buildSnippet(body: string, normalizedQuery: string, tokens: string[]) {
   const plainBody = compactWhitespace(body.replace(/[#>*`_[\]-]+/g, ' '))
   if (!plainBody) {
     return ''
   }
 
-  const plainBodyNormalized = compactWhitespace(normalizeSearchText(plainBody))
-  const phraseIndex = normalizedQuery ? plainBodyNormalized.indexOf(normalizedQuery) : -1
-  if (phraseIndex >= 0) {
-    return sliceSnippet(plainBody, phraseIndex, normalizedQuery.length)
-  }
-
-  for (const token of tokens) {
-    const tokenIndex = normalizedBody.indexOf(token)
-    if (tokenIndex >= 0) {
-      return sliceSnippet(plainBody, tokenIndex, token.length)
+  // Folding changes lengths, so the match is mapped back before slicing.
+  const folded = foldText(plainBody)
+  for (const needle of [normalizedQuery, ...tokens]) {
+    const [match] = foldedMatches(folded, needle)
+    if (match) {
+      return sliceSnippet(plainBody, match.start, match.end - match.start)
     }
   }
 
@@ -164,73 +161,19 @@ function classifyReason(
   return 'Relevant section'
 }
 
-export function buildSearchSections(markdown: string): SearchSection[] {
+/** Sections as the contents list has them, each with its own source text. */
+export function buildSearchSections(markdown: string, toc = extractToc(markdown)): SearchSection[] {
   const lines = markdown.split('\n')
-  const headings: Array<{ id: string; text: string; level: number; lineIndex: number }> = []
-  const headingCounts = new Map<string, number>()
-  let inFence = false
-  let fenceToken = ''
 
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index]
-    const fenceMatch = /^\s*(```+|~~~+)/.exec(line)
-    if (fenceMatch) {
-      const token = fenceMatch[1].slice(0, 3)
-      if (!inFence) {
-        inFence = true
-        fenceToken = token
-      } else if (line.trim().startsWith(fenceToken)) {
-        inFence = false
-        fenceToken = ''
-      }
-      continue
-    }
-
-    if (inFence) {
-      continue
-    }
-
-    const headingMatch = /^(#{1,3})\s+(.+)$/.exec(line)
-    if (!headingMatch) {
-      continue
-    }
-
-    const level = headingMatch[1].length
-    const text = headingMatch[2].trim()
-    if (!text) {
-      continue
-    }
-
-    const baseId = headingId(text)
-    const seenCount = headingCounts.get(baseId) ?? 0
-    const id = seenCount === 0 ? baseId : `${baseId}-${seenCount + 1}`
-    headingCounts.set(baseId, seenCount + 1)
-    headings.push({ id, text, level, lineIndex: index })
-  }
-
-  return headings.map((heading, index) => {
-    let endLine = lines.length
-    for (let nextIndex = index + 1; nextIndex < headings.length; nextIndex += 1) {
-      const nextHeading = headings[nextIndex]
-      if (nextHeading.level <= heading.level) {
-        endLine = nextHeading.lineIndex
-        break
-      }
-    }
-
-    const rawBodyLines = lines.slice(heading.lineIndex + 1, endLine)
-    const bodyWithoutNestedHeadings = rawBodyLines
+  return toc.map((entry, index) => {
+    const next = toc.slice(index + 1).find((other) => other.level <= entry.level)
+    const body = lines
+      .slice(entry.bodyLine - 1, next ? next.line - 1 : lines.length)
       .filter((line) => !/^\s*#{1,6}\s+/.test(line))
       .join('\n')
       .trim()
 
-    return {
-      id: heading.id,
-      text: heading.text,
-      level: heading.level,
-      body: bodyWithoutNestedHeadings,
-      index,
-    }
+    return { id: entry.id, text: entry.text, level: entry.level, body, index }
   })
 }
 
@@ -366,7 +309,7 @@ export function searchSections(sections: SearchSection[], query: string, limit =
         text: section.text,
         level: section.level,
         score,
-        snippet: buildSnippet(section.body, normalizedBody, normalizedQuery, tokens),
+        snippet: buildSnippet(section.body, normalizedQuery, tokens),
         reason: classifyReason(
           headingMatch || headingStartsWith,
           exactHeadingMatch,

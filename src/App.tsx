@@ -1,28 +1,29 @@
-import { type ChangeEvent, useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
 import './App.css'
-import { adapterForFileName, adapterForFormat } from './documents/adapter'
-import { detectClipboardPaste } from './code/detectClipboardPaste'
+import { loadedReader, preloadReader, type ReaderProps } from './documents/adapter'
+import type { DocumentFormat } from './documents/types'
+import { documentRef } from './documentKey'
 import {
   documentKeyFor,
   externalErrorDocument,
+  isOneTimeSrc,
+  isLoadingState,
   libraryDocumentState,
-  loadExternalDocument,
-  parseFileNameFromSrc,
+  loadDocument,
+  readDocument,
   stateFromLocation,
   urlForState,
   type AppState,
   type OpenDocument,
 } from './documentState'
 import Home from './Home'
-import { getLibraryDoc, libraryDocs, type LibraryDoc } from './library'
+import { libraryDocs, type LibraryDoc } from './library'
 import {
   loadRecentDocuments,
   rememberRecentDocument,
-  recentDocumentNeedsCache,
   type RecentDocument,
 } from './recentDocuments'
-import { loadCachedRecentDocument } from './recentDocumentCache'
-import { clearHashImportFromUrl, parseHashImport } from './hashImport'
+import { ErrorBoundary } from './ui/ErrorBoundary'
 import { GlobalFileDropOverlay } from './ui/GlobalFileDropOverlay'
 import { useTheme } from './ui/useTheme'
 import { withViewTransition } from './ui/viewTransition'
@@ -45,57 +46,135 @@ function rememberLibraryDoc(id: string) {
   }
 }
 
-function App() {
-  const [state, setState] = useState<AppState>(() => {
-    const hashDoc = parseHashImport(window.location.hash)
-    if (hashDoc) {
-      return { view: 'reader', doc: hashDoc }
+function LoadingScreen({ label }: { label: string }) {
+  return (
+    <div className="reader-root">
+      <div className="pdf-loading-shell" role="status">
+        <p>{label}</p>
+      </div>
+    </div>
+  )
+}
+
+/** Shows a reader, fetching its code first if this is its first use. */
+function ReaderHost({ format, ...props }: ReaderProps & { format: DocumentFormat }) {
+  const [Reader, setReader] = useState<ComponentType<ReaderProps> | undefined>(() =>
+    loadedReader(format),
+  )
+  const [error, setError] = useState<unknown>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    preloadReader(format).then(
+      (component) => {
+        if (!cancelled) {
+          setReader(() => component)
+        }
+      },
+      (reason: unknown) => {
+        if (!cancelled) {
+          setError(reason)
+        }
+      },
+    )
+    return () => {
+      cancelled = true
     }
+  }, [format])
 
-    return stateFromLocation()
-  })
-  const [recentDocs, setRecentDocs] = useState<RecentDocument[]>(() => loadRecentDocuments())
+  if (error) {
+    throw error
+  }
+
+  return Reader ? <Reader {...props} /> : <LoadingScreen label="Opening…" />
+}
+
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : 'Unknown error.'
+}
+
+function App() {
+  const [state, setState] = useState<AppState>(stateFromLocation)
+  const [recentDocs, setRecentDocs] = useState<RecentDocument[]>(loadRecentDocuments)
+  const [notice, setNotice] = useState('')
   const { theme, themePreference, setThemePreference } = useTheme()
+  // Which document the address bar stands for, apart from its #section.
+  const locationSearchRef = useRef(window.location.search)
+  // Opening a second file cancels waiting for the first.
+  const openRequestRef = useRef(0)
 
-  const refreshRecents = useCallback(() => {
-    setRecentDocs(loadRecentDocuments())
+  const setLocation = useCallback((next: AppState, mode: 'push' | 'replace') => {
+    const url = urlForState(next)
+    if (mode === 'push') {
+      window.history.pushState(null, '', url)
+    } else {
+      window.history.replaceState(null, '', url)
+    }
+    locationSearchRef.current = url.search
   }, [])
 
+  const rememberOpened = useCallback((doc: OpenDocument, externalSrc?: string) => {
+    rememberRecentDocument(doc, { externalSrc })
+    setRecentDocs(loadRecentDocuments())
+    if (doc.libraryId) {
+      rememberLibraryDoc(doc.libraryId)
+    }
+  }, [])
+
+  // Finish opening whatever the address bar or a card asked for.
   useEffect(() => {
-    if (state.view !== 'reader' || !window.location.hash.startsWith('#import=')) {
+    if (!isLoadingState(state)) {
       return
     }
 
-    clearHashImportFromUrl()
-    rememberRecentDocument(state.doc)
-    refreshRecents()
-  }, [state, refreshRecents])
-
-  // Resolve external documents (?src=…) into an open document.
-  useEffect(() => {
-    if (state.view !== 'external') {
-      return
-    }
-
-    const src = state.src
     const controller = new AbortController()
+    const settle = (next: AppState) => {
+      if (!controller.signal.aborted) {
+        setLocation(next, 'replace')
+        setState(next)
+      }
+    }
+    const externalSrc =
+      state.view === 'external' && !isOneTimeSrc(state.src) ? state.src : undefined
 
-    loadExternalDocument(src, controller.signal, { fileName: state.fileName })
-      .then((doc) => {
-        rememberRecentDocument(doc, { externalSrc: src })
-        refreshRecents()
-        setState({ view: 'reader', doc })
-      })
-      .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === 'AbortError') {
+    loadDocument(state, controller.signal).then(
+      (doc) => {
+        if (controller.signal.aborted) {
           return
         }
-        const message = error instanceof Error ? error.message : 'Unknown error.'
-        setState({ view: 'reader', doc: externalErrorDocument(src, message) })
-      })
+        if (!doc) {
+          setNotice('This browser no longer has that document. Import the file again to open it.')
+          settle({ view: 'home' })
+          return
+        }
+
+        rememberOpened(doc, externalSrc)
+        if (state.view === 'external' && externalSrc) {
+          // The address already says where the document is.
+          setState({ view: 'reader', doc, externalSrc })
+        } else {
+          settle({ view: 'reader', doc })
+        }
+      },
+      (error: unknown) => {
+        if (controller.signal.aborted) {
+          return
+        }
+        if (state.view === 'external') {
+          setState({
+            view: 'reader',
+            doc: externalErrorDocument(state.src, errorMessage(error)),
+            externalSrc: state.src,
+          })
+          return
+        }
+        setNotice(`Could not open the document. ${errorMessage(error)}`)
+        settle({ view: 'home' })
+      },
+    )
 
     return () => controller.abort()
-  }, [state, refreshRecents])
+  }, [state, rememberOpened, setLocation])
 
   // Tab title outside the reader; ReaderTopbar owns it while a doc is open.
   useEffect(() => {
@@ -104,142 +183,162 @@ function App() {
     }
   }, [state])
 
-  // Browser back/forward: re-derive state from the location.
+  // Browser back/forward: re-derive state from the location. Following a
+  // #section link fires this too, and must leave the document alone.
   useEffect(() => {
-    const onPopState = () => setState(stateFromLocation())
+    const onPopState = () => {
+      if (
+        window.location.search === locationSearchRef.current &&
+        !window.location.hash.startsWith('#import=')
+      ) {
+        return
+      }
+      openRequestRef.current += 1
+      locationSearchRef.current = window.location.search
+      setState(stateFromLocation())
+    }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
 
+  // The reader most documents need, fetched while the library is idle.
   useEffect(() => {
-    if (state.view === 'home') {
-      refreshRecents()
-      void Promise.all(
-        loadRecentDocuments()
-          .filter(recentDocumentNeedsCache)
-          .map((entry) => loadCachedRecentDocument(entry.docKey)),
-      )
-    }
-  }, [state.view, refreshRecents])
-
-  /** Navigate to a state, updating history and scroll in one place. */
-  const navigate = (next: AppState) => {
-    const transition = withViewTransition(() => {
-      setState(next)
-    })
-
-    // The card→document morph only applies to the transition that's actually
-    // opening a document — name the canvas transiently, just for this one
-    // transition, and clear it the moment it finishes. A name left in place
-    // would make every *later* transition (switching themes, going back to
-    // the library) pay to re-snapshot the whole — possibly very long —
-    // document, which is what made those feel like they hung.
-    if (next.view === 'reader' && transition) {
-      const canvas = document.querySelector<HTMLElement>('.reader-canvas')
-      if (canvas) {
-        canvas.style.viewTransitionName = 'open-doc'
-        void transition.finished.finally(() => {
-          canvas.style.viewTransitionName = ''
-        })
-      }
-    }
-
-    window.scrollTo({ top: 0, behavior: 'auto' })
-    window.history.pushState(null, '', urlForState(next))
-
-    if (next.view === 'reader') {
-      rememberRecentDocument(next.doc)
-      refreshRecents()
-    }
-
-    if (next.view === 'reader' && next.doc.libraryId) {
-      rememberLibraryDoc(next.doc.libraryId)
-    }
-  }
-
-  const openLibraryDoc = (doc: LibraryDoc) => {
-    const next = libraryDocumentState(doc.id)
-    if (next) {
-      navigate(next)
-    }
-  }
-
-  const goHome = () => navigate({ view: 'home' })
-
-  const openImported = (doc: OpenDocument) => {
-    navigate({ view: 'reader', doc })
-  }
-
-  const onImportFile = useCallback(async (file: File) => {
-    const adapter = adapterForFileName(file.name)
-    const { source, fingerprint } = await adapter.readFile(file)
-    openImported({ source, fileName: file.name, libraryId: '', fingerprint })
+    const timer = window.setTimeout(() => {
+      preloadReader('markdown').catch(() => {})
+    }, 600)
+    return () => window.clearTimeout(timer)
   }, [])
 
-  const onFileUpload = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    if (!file) {
+  useEffect(() => {
+    if (!notice) {
       return
     }
+    const timer = window.setTimeout(() => setNotice(''), 8000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
 
-    await onImportFile(file)
-    event.target.value = ''
-  }
-
-  const onImportFromClipboard = (content: string) => {
-    if (!content.trim()) {
-      throw new Error('Clipboard is empty.')
-    }
-
-    const detected = detectClipboardPaste(content)
-
-    if (detected.format === 'code') {
-      openImported({
-        source: {
-          format: 'code',
-          content: detected.content,
-          language: detected.language,
+  /** Navigate to a state, updating history and scroll in one place. */
+  const navigate = useCallback(
+    (next: AppState) => {
+      let canvas: HTMLElement | null = null
+      const transition = withViewTransition(
+        () => {
+          // First, so a reader restoring its own position has the last word.
+          window.scrollTo({ top: 0, behavior: 'auto' })
+          setNotice('')
+          setState(next)
         },
-        fileName: detected.fileName,
-        libraryId: '',
-        fingerprint: detected.content,
-      })
-      return
-    }
-
-    openImported({
-      source: { format: 'markdown', content: detected.content },
-      fileName: detected.fileName,
-      libraryId: '',
-      fingerprint: detected.content,
-    })
-  }
-
-  const openRecentDocument = async (entry: RecentDocument) => {
-    const kind = entry.kind ?? (entry.libraryId ? 'library' : entry.externalSrc ? 'external' : 'import')
-
-    if (kind === 'library' && entry.libraryId) {
-      const doc = getLibraryDoc(entry.libraryId)
-      if (doc) {
-        openLibraryDoc(doc)
+        () => {
+          // The card→document morph only applies to the transition that is
+          // actually opening a document. A name left in place would make every
+          // later one (switching themes, going back to the library) pay to
+          // snapshot the whole, possibly very long, document again.
+          canvas =
+            next.view === 'reader'
+              ? document.querySelector<HTMLElement>('.reader-canvas')
+              : null
+          if (canvas) {
+            canvas.style.viewTransitionName = 'open-doc'
+          }
+        },
+      )
+      const clearName = () => {
+        if (canvas) {
+          canvas.style.viewTransitionName = ''
+        }
       }
-      return
-    }
+      transition?.finished.then(clearName, clearName)
 
-    if (kind === 'external' && entry.externalSrc) {
-      navigate({
-        view: 'external',
-        src: entry.externalSrc,
-        fileName: entry.fileName,
+      openRequestRef.current += 1
+      setLocation(next, 'push')
+
+      if (next.view === 'reader') {
+        rememberOpened(next.doc)
+      }
+    },
+    [rememberOpened, setLocation],
+  )
+
+  /** Open what `load` produces, unless something else was opened meanwhile. */
+  const openWhenReady = useCallback(
+    async (load: () => Promise<OpenDocument>) => {
+      openRequestRef.current += 1
+      const request = openRequestRef.current
+      const doc = await load()
+      if (request === openRequestRef.current) {
+        navigate({ view: 'reader', doc })
+      }
+    },
+    [navigate],
+  )
+
+  const openLibraryDoc = useCallback(
+    (doc: LibraryDoc) => {
+      const next = libraryDocumentState(doc.id)
+      if (next) {
+        navigate(next)
+      }
+    },
+    [navigate],
+  )
+
+  const goHome = useCallback(() => navigate({ view: 'home' }), [navigate])
+
+  const onImportFile = useCallback(
+    (file: File) => {
+      openWhenReady(async () =>
+        readDocument(await file.arrayBuffer(), file.name, file.type),
+      ).catch((error: unknown) => {
+        setNotice(`Could not open ${file.name}. ${errorMessage(error)}`)
       })
-      return
-    }
+    },
+    [openWhenReady],
+  )
 
-    const cached = await loadCachedRecentDocument(entry.docKey)
-    if (cached) {
-      openImported(cached)
-    }
-  }
+  const onImportFromClipboard = useCallback(
+    async (text: string) => {
+      if (!text.trim()) {
+        throw new Error('Clipboard is empty.')
+      }
+
+      await openWhenReady(async () => {
+        const { detectClipboardPaste } = await import('./code/detectClipboardPaste')
+        const detected = detectClipboardPaste(text)
+        await preloadReader(detected.format)
+        const { fileName, content } = detected
+        return {
+          source:
+            detected.format === 'code'
+              ? { format: 'code', content, language: detected.language }
+              : { format: 'markdown', content },
+          fileName,
+          libraryId: '',
+          fingerprint: content,
+        }
+      })
+    },
+    [openWhenReady],
+  )
+
+  const openRecentDocument = useCallback(
+    (entry: RecentDocument) => {
+      if (entry.kind === 'library' && entry.libraryId) {
+        navigate(libraryDocumentState(entry.libraryId) ?? { view: 'home' })
+      } else if (entry.kind === 'external' && entry.externalSrc) {
+        navigate({ view: 'external', src: entry.externalSrc, fileName: entry.fileName })
+      } else {
+        const ref = documentRef(entry.docKey)
+        openWhenReady(async () => {
+          const doc = await loadDocument({ view: 'cached', ref }, new AbortController().signal)
+          if (!doc) {
+            throw new Error('This browser no longer has the file. Import it again to open it.')
+          }
+          return doc
+        }).catch((error: unknown) => setNotice(errorMessage(error)))
+      }
+    },
+    [navigate, openWhenReady],
+  )
 
   const renderContent = () => {
     if (state.view === 'home') {
@@ -252,38 +351,39 @@ function App() {
           onSelectTheme={setThemePreference}
           onOpen={openLibraryDoc}
           onOpenRecent={openRecentDocument}
-          onImport={onFileUpload}
           onImportFile={onImportFile}
           onImportFromClipboard={onImportFromClipboard}
         />
       )
     }
 
-    if (state.view === 'external') {
+    if (isLoadingState(state)) {
       return (
-        <div className="reader-root">
-          <div className="pdf-loading-shell">
-            <p>Loading {parseFileNameFromSrc(state.src)}…</p>
-          </div>
-        </div>
+        <LoadingScreen
+          label={state.view === 'external' ? `Loading ${state.fileName}…` : 'Opening…'}
+        />
       )
     }
 
-    const doc = state.doc
-    const adapter = adapterForFormat(doc.source.format)
-    const ReaderComponent = adapter.Reader
+    const { doc } = state
+    const docKey = documentKeyFor(doc)
 
+    // Keyed by document: nothing one document set up (comments, drawings,
+    // search, zoom) can carry over into the next.
     return (
-      <ReaderComponent
-        source={doc.source}
-        fileName={doc.fileName}
-        docKey={documentKeyFor(doc)}
-        theme={theme}
-        themePreference={themePreference}
-        onSelectTheme={setThemePreference}
-        onHome={goHome}
-        onOpenLibrary={openLibraryDoc}
-      />
+      <ErrorBoundary key={docKey} onHome={goHome}>
+        <ReaderHost
+          format={doc.source.format}
+          source={doc.source}
+          fileName={doc.fileName}
+          docKey={docKey}
+          theme={theme}
+          themePreference={themePreference}
+          onSelectTheme={setThemePreference}
+          onHome={goHome}
+          onOpenLibrary={openLibraryDoc}
+        />
+      </ErrorBoundary>
     )
   }
 
@@ -291,6 +391,14 @@ function App() {
     <>
       <GlobalFileDropOverlay onImportFile={onImportFile} />
       {renderContent()}
+      {notice ? (
+        <div className="app-notice" role="alert">
+          <span>{notice}</span>
+          <button type="button" aria-label="Dismiss" onClick={() => setNotice('')}>
+            ×
+          </button>
+        </div>
+      ) : null}
     </>
   )
 }

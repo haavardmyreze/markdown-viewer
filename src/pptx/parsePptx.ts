@@ -16,7 +16,8 @@ const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
 }
 
 function resolveRelativePath(basePath: string, target: string): string {
-  const baseParts = basePath.split('/').slice(0, -1)
+  // A leading slash means the root of the package.
+  const baseParts = target.startsWith('/') ? [] : basePath.split('/').slice(0, -1)
   const targetParts = target.split('/')
 
   for (const part of targetParts) {
@@ -62,8 +63,13 @@ async function readText(zip: JSZip, path: string): Promise<string | null> {
 async function orderedSlidePaths(zip: JSZip): Promise<string[]> {
   const presentationXmlText = await readText(zip, 'ppt/presentation.xml')
   const relsXmlText = await readText(zip, 'ppt/_rels/presentation.xml.rels')
+  // Not in the order shown, perhaps, but better than an empty deck.
+  const byNumber = zip
+    .file(/^ppt\/slides\/slide\d+\.xml$/)
+    .map((file) => file.name)
+    .sort((left, right) => left.localeCompare(right, undefined, { numeric: true }))
   if (!presentationXmlText || !relsXmlText) {
-    return []
+    return byNumber
   }
 
   const rels = parseRelationships(parseXml(relsXmlText), 'ppt/presentation.xml')
@@ -74,11 +80,11 @@ async function orderedSlidePaths(zip: JSZip): Promise<string[]> {
   for (const sldId of sldIds) {
     const rId = sldId.getAttribute('r:id')
     const path = rId ? rels.get(rId) : undefined
-    if (path) {
+    if (path && zip.file(path)) {
       paths.push(path)
     }
   }
-  return paths
+  return paths.length > 0 ? paths : byNumber
 }
 
 function extractParagraphs(slideXml: Document): string[] {
@@ -137,6 +143,9 @@ async function extractImages(
 export async function parsePptx(data: ArrayBuffer): Promise<PptxSlide[]> {
   const zip = await JSZip.loadAsync(data)
   const slidePaths = await orderedSlidePaths(zip)
+  if (slidePaths.length === 0) {
+    throw new Error('No slides were found in this file.')
+  }
 
   const slides: PptxSlide[] = []
   for (let index = 0; index < slidePaths.length; index += 1) {

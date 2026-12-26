@@ -44,6 +44,14 @@ export function zoomAtPoint(
   }
 }
 
+/** Centers a point given in the sheet's own, unscaled pixels. */
+export function centerPanOnPoint(x: number, y: number, viewport: HTMLElement, zoom: number) {
+  return {
+    panX: viewport.clientWidth / 2 - x * zoom,
+    panY: viewport.clientHeight / 2 - y * zoom,
+  }
+}
+
 export function centerPanOnElement(
   element: HTMLElement,
   sheet: HTMLElement,
@@ -60,6 +68,8 @@ export function centerPanOnElement(
   }
 }
 
+const SMALLEST_FIT = 0.7
+
 export function fitSheetInViewport(
   sheetWidth: number,
   sheetHeight: number,
@@ -73,12 +83,17 @@ export function fitSheetInViewport(
 
   const scaleX = (viewportWidth - padding * 2) / sheetWidth
   const scaleY = (viewportHeight - padding * 2) / sheetHeight
-  const zoom = clampPageZoom(Math.min(scaleX, scaleY, 1))
+  const whole = Math.min(scaleX, scaleY, 1)
+  // Fitting a long sheet whole would make it unreadable. Its width matters
+  // more, and what does not fit starts from the first row and column.
+  const zoom = clampPageZoom(
+    whole >= SMALLEST_FIT ? whole : Math.max(SMALLEST_FIT, Math.min(scaleX, 1)),
+  )
 
   return {
     zoom,
-    panX: (viewportWidth - sheetWidth * zoom) / 2,
-    panY: (viewportHeight - sheetHeight * zoom) / 2,
+    panX: Math.max(padding, (viewportWidth - sheetWidth * zoom) / 2),
+    panY: Math.max(padding, (viewportHeight - sheetHeight * zoom) / 2),
   }
 }
 

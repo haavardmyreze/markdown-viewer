@@ -83,6 +83,8 @@ export default function ImageReader({
   const displayCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const panSessionRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
 
+  const fittedImageRef = useRef<ArrayBuffer | null>(null)
+
   const [decoded, setDecoded] = useState<DecodedImage | null>(null)
   const [loadError, setLoadError] = useState('')
   const [isPanning, setIsPanning] = useState(false)
@@ -237,7 +239,6 @@ export default function ImageReader({
 
     const load = async () => {
       setLoadError('')
-      setDecoded(null)
 
       try {
         const image = await decodeImageBuffer(imageData, fileName, {
@@ -295,12 +296,18 @@ export default function ImageReader({
     context.clearRect(0, 0, decoded.width, decoded.height)
     context.drawImage(decoded.canvas, 0, 0, decoded.width, decoded.height)
 
+    // A new exposure is the same picture: leave the view where it is.
+    if (fittedImageRef.current === imageData) {
+      return
+    }
+    fittedImageRef.current = imageData
+
     const frame = window.requestAnimationFrame(() => {
       fitImage()
     })
 
     return () => window.cancelAnimationFrame(frame)
-  }, [decoded, fitImage, sheetLayout])
+  }, [decoded, fitImage, imageData, sheetLayout])
 
   useEffect(() => {
     const root = readerRootRef.current
@@ -333,7 +340,7 @@ export default function ImageReader({
       },
       { shouldHandle: () => !drawModeRef.current },
     )
-  }, [drawModeRef])
+  }, [clampViewportPan, drawModeRef])
 
   const handleViewportWheel = useCallback(
     (event: WheelEvent) => {

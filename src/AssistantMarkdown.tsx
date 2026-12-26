@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import type { ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { headingId, type SectionRef } from './headings'
+import { decodeFragment, headingId, type SectionRef } from './headings'
 import { linkifySectionMentions } from './sectionLinks'
 
 type AssistantMarkdownProps = {
@@ -43,12 +43,12 @@ function resolveSectionId(
 
   let rawId = ''
   if (href.startsWith('#')) {
-    rawId = decodeURIComponent(href.slice(1))
+    rawId = decodeFragment(href.slice(1))
   } else {
     if (!/^[a-z][\w-]*$/i.test(href) || href.includes('://')) {
       return null
     }
-    rawId = decodeURIComponent(href)
+    rawId = decodeFragment(href)
   }
 
   if (sections.some((section) => section.id === rawId)) {

@@ -1,7 +1,8 @@
 export function slugify(text: string) {
   return text
     .toLowerCase()
-    .replace(/[^\w\s-]/g, '')
+    // Letters of every alphabet: "Østers" and "Ærlig" are headings too.
+    .replace(/[^\p{L}\p{M}\p{N}_\s-]/gu, '')
     .trim()
     .replace(/\s+/g, '-')
 }
@@ -15,4 +16,13 @@ export type SectionRef = {
   id: string
   text: string
   level: number
+}
+
+/** An id from a URL fragment, which anyone may have typed or cut short. */
+export function decodeFragment(value: string) {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
 }

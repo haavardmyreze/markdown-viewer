@@ -5,7 +5,6 @@ import { isCodeFileName } from './code/codeExtensions'
 import {
   cacheRecentDocument,
   pruneRecentDocumentCache,
-  rememberRecentDocumentInMemory,
 } from './recentDocumentCache'
 
 export type RecentDocumentKind = 'library' | 'external' | 'import' | 'clipboard'
@@ -106,9 +105,14 @@ function normalizeRecentDocument(entry: RecentDocument): RecentDocument {
   }
 }
 
+/** Whether this browser has to keep the file itself to open it again. */
 export function recentDocumentNeedsCache(entry: RecentDocument) {
   const kind = inferRecentKind(entry)
-  return kind === 'import' || kind === 'clipboard'
+  return (
+    kind === 'import' ||
+    kind === 'clipboard' ||
+    (kind === 'external' && /^http:\/\/(localhost|127\.0\.0\.1)[:/]/i.test(entry.externalSrc ?? ''))
+  )
 }
 
 function recentIdFor(doc: OpenDocument, externalSrc?: string) {
@@ -141,10 +145,10 @@ export function rememberRecentDocument(doc: OpenDocument, options?: { externalSr
     const next = [entry, ...existing].slice(0, MAX_RECENTS)
     localStorage.setItem(RECENTS_KEY, JSON.stringify(next))
 
-    rememberRecentDocumentInMemory(entry.docKey, doc)
-
     void (async () => {
-      await cacheRecentDocument(entry.docKey, doc)
+      if (recentDocumentNeedsCache(entry)) {
+        await cacheRecentDocument(entry.docKey, doc)
+      }
       await pruneRecentDocumentCache(
         next.filter(recentDocumentNeedsCache).map((item) => item.docKey),
       )

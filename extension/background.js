@@ -14,14 +14,10 @@ function isMarkdownUrl(url) {
   }
 }
 
-async function markdownDataUrl(markdownUrl) {
-  const response = await fetch(markdownUrl)
-  if (!response.ok) {
-    throw new Error(`Could not read markdown (${response.status})`)
-  }
-
-  const text = await response.text()
-  return `data:text/markdown;charset=utf-8,${encodeURIComponent(text)}`
+async function localMarkdownUrl(fileUrl) {
+  const response = await fetch(fileUrl)
+  const name = decodeURIComponent(new URL(fileUrl).pathname.split('/').pop()) || 'document.md'
+  return viewerImportUrl(name, await response.text())
 }
 
 async function resolveViewerUrl(markdownUrl) {
@@ -30,7 +26,7 @@ async function resolveViewerUrl(markdownUrl) {
   }
 
   try {
-    return viewerMarkdownUrl(await markdownDataUrl(markdownUrl))
+    return await localMarkdownUrl(markdownUrl)
   } catch (error) {
     console.warn('Quiet Reader: falling back to file URL for viewer', error)
     return viewerMarkdownUrl(markdownUrl)

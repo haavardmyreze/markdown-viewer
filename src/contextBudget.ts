@@ -1,4 +1,5 @@
-export const CLAUDE_MAX_CONTEXT_CHARS = 180_000
+/** Document, conversation and question together: about 150,000 tokens. */
+export const CLAUDE_MAX_CONTEXT_CHARS = 500_000
 
 const MESSAGE_OVERHEAD_CHARS = 24
 
@@ -33,10 +34,17 @@ export function fitChatHistoryToBudget<T extends { content: string }>(
   for (let index = history.length - 1; index >= 0; index -= 1) {
     const message = history[index]
     const size = messageChars(message.content)
-    if (used + size <= budget) {
-      kept.unshift(message)
-      used += size
+    if (used + size > budget) {
+      // Older ones go too: a conversation with a hole in it misleads.
+      break
     }
+    kept.unshift(message)
+    used += size
+  }
+
+  // A conversation starts with a question.
+  while ((kept[0] as { role?: string } | undefined)?.role === 'assistant') {
+    used -= messageChars(kept.shift()!.content)
   }
 
   return {

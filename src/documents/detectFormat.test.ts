@@ -1,27 +1,28 @@
 import { describe, expect, it } from 'vitest'
-import { detectFormatFromSrc } from './detectFormat'
+import { detectFormat } from './detectFormat'
 
-describe('detectFormatFromSrc', () => {
-  it('uses the file name for data URLs', () => {
-    expect(
-      detectFormatFromSrc('data:application/octet-stream;base64,AAAA', 'report.pdf'),
-    ).toBe('pdf')
+const bytes = (text: string) => new TextEncoder().encode(text).buffer as ArrayBuffer
+
+describe('detectFormat', () => {
+  it('goes by the file name first', () => {
+    expect(detectFormat('report.pdf', bytes(''), 'application/octet-stream')).toBe('pdf')
+    expect(detectFormat('app.py', bytes('%PDF-'))).toBe('code')
+    expect(detectFormat('notes.md', bytes(''), 'text/html')).toBe('markdown')
   })
 
-  it('detects pdf data URLs from mime type', () => {
-    expect(detectFormatFromSrc('data:application/pdf;base64,AAAA')).toBe('pdf')
+  it('uses the content type when the name says nothing', () => {
+    expect(detectFormat('download', bytes(''), 'application/pdf')).toBe('pdf')
+    expect(detectFormat('export', bytes('{}'), 'application/json; charset=utf-8')).toBe('code')
   })
 
-  it('detects markdown data URLs from mime type', () => {
-    expect(detectFormatFromSrc('data:text/markdown;charset=utf-8,hello')).toBe('markdown')
+  it('looks at the bytes when neither helps', () => {
+    expect(detectFormat('download', bytes('%PDF-1.7'), 'application/octet-stream')).toBe('pdf')
+    expect(detectFormat('x', bytes('PK....word/document.xml...'))).toBe('docx')
+    expect(detectFormat('x', bytes('PK....xl/workbook.xml...'), 'application/zip')).toBe('excel')
   })
 
-  it('detects code files from extension', () => {
-    expect(detectFormatFromSrc('file:///tmp/app.py', 'app.py')).toBe('code')
-    expect(detectFormatFromSrc('file:///tmp/Main.java', 'Main.java')).toBe('code')
-  })
-
-  it('detects json data URLs as code', () => {
-    expect(detectFormatFromSrc('data:application/json;charset=utf-8,{}')).toBe('code')
+  it('falls back to Markdown', () => {
+    expect(detectFormat('README', bytes('# Hello'), 'text/plain')).toBe('markdown')
+    expect(detectFormat('README', new ArrayBuffer(0))).toBe('markdown')
   })
 })

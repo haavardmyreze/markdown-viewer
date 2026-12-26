@@ -20,7 +20,7 @@ function normalizeSearchText(value: string) {
 
 function tokenizeQuery(query: string) {
   return normalizeSearchText(query)
-    .replace(/[^\w\s-]/g, ' ')
+    .replace(/[^\p{L}\p{N}_\s-]/gu, ' ')
     .split(/\s+/)
     .filter((token) => token.length >= 2)
 }
@@ -48,6 +48,9 @@ function buildSnippet(value: string, query: string) {
   const suffix = end < value.length ? '…' : ''
   return `${prefix}${value.slice(start, end).trim()}${suffix}`
 }
+
+/** More than anyone will read through; the best ones come first. */
+const MAX_RESULTS = 500
 
 export function searchCsv(index: CsvDocumentIndex, query: string): CsvSearchResult[] {
   const trimmed = query.trim()
@@ -90,26 +93,28 @@ export function searchCsv(index: CsvDocumentIndex, query: string): CsvSearchResu
         col,
         columnName: index.headers[col] ?? csvColumnLabel(col),
         value,
-        snippet: buildSnippet(value, trimmed),
+        snippet: '',
         score,
       })
     }
   }
 
-  return results.sort((left, right) => right.score - left.score)
+  return results
+    .sort((left, right) => right.score - left.score)
+    .slice(0, MAX_RESULTS)
+    .map((result) => ({ ...result, snippet: buildSnippet(result.value, trimmed) }))
 }
 
-export function cellMatchesQuery(value: string, query: string) {
-  const trimmed = query.trim()
-  if (!trimmed || !value) {
-    return false
+/** A test for many cells against one query. */
+export function cellMatcher(query: string): (value: string) => boolean {
+  const normalizedQuery = normalizeSearchText(query.trim())
+  if (!normalizedQuery) {
+    return () => false
   }
 
-  const normalizedValue = normalizeSearchText(value)
-  const normalizedQuery = normalizeSearchText(trimmed)
-  if (normalizedValue.includes(normalizedQuery)) {
-    return true
+  const needles = [normalizedQuery, ...tokenizeQuery(query)]
+  return (value) => {
+    const normalizedValue = normalizeSearchText(value)
+    return needles.some((needle) => normalizedValue.includes(needle))
   }
-
-  return tokenizeQuery(trimmed).some((token) => normalizedValue.includes(token))
 }

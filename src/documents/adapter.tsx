@@ -1,23 +1,15 @@
 // Format-adapter registry: everything the app needs to support a document
-// format lives in one adapter entry. Adding a new format (docx, epub, …)
-// means adding one adapter here — no new shells, no App.tsx surgery.
+// format lives in one adapter entry. Adding a new format (epub, …) means
+// adding one adapter here — no new shells, no App.tsx surgery.
 
 import type { ComponentType } from 'react'
 import type { DocumentFormat, DocumentSource } from './types'
 import type { Theme, ThemePreference } from '../theme'
 import type { LibraryDoc } from '../library'
 import { hashArrayBuffer } from '../documentKey'
-import MarkdownReader from '../Reader'
-import PdfReader from '../pdf/PdfReader'
-import CsvReader from '../csv/CsvReader'
-import ImageReader from '../image/ImageReader'
-import CodeReader from '../code/CodeReader'
 import { CODE_EXTENSIONS } from '../code/codeExtensions'
-import { detectCodeLanguage } from '../code/detectLanguage'
 import { IMAGE_EXTENSIONS_LIST } from '../image/imageFormat'
-import { excelToCsv } from '../excel/excelToCsv'
-import DocxReader from '../docx/DocxReader'
-import PptxReader from '../pptx/PptxReader'
+import { decodeText } from '../text/decodeText'
 
 export type ReaderProps = {
   source: DocumentSource
@@ -41,63 +33,15 @@ export type DocumentAdapter = {
   /** Lowercase extensions including the dot, e.g. ['.md', '.markdown']. */
   extensions: string[]
   mimeTypes: string[]
-  readFile: (file: File) => Promise<ReadResult>
-  readResponse: (response: Response) => Promise<ReadResult>
-  Reader: ComponentType<ReaderProps>
+  /** Turn a file's bytes, wherever they came from, into a document. */
+  read: (data: ArrayBuffer, fileName: string) => Promise<ReadResult>
+  /** Readers are fetched when first needed, not with the library page. */
+  loadReader: () => Promise<ComponentType<ReaderProps>>
 }
 
-function MarkdownAdapterReader(props: ReaderProps) {
-  if (props.source.format !== 'markdown') {
-    return null
-  }
-  return (
-    <MarkdownReader
-      markdown={props.source.content}
-      fileName={props.fileName}
-      docKey={props.docKey}
-      theme={props.theme}
-      themePreference={props.themePreference}
-      onSelectTheme={props.onSelectTheme}
-      onHome={props.onHome}
-      onOpenLibrary={props.onOpenLibrary}
-    />
-  )
-}
-
-function PdfAdapterReader(props: ReaderProps) {
-  if (props.source.format !== 'pdf') {
-    return null
-  }
-  return (
-    <PdfReader
-      pdfSource={props.source.data}
-      fileName={props.fileName}
-      docKey={props.docKey}
-      theme={props.theme}
-      themePreference={props.themePreference}
-      onSelectTheme={props.onSelectTheme}
-      onHome={props.onHome}
-      onOpenLibrary={props.onOpenLibrary}
-    />
-  )
-}
-
-function CsvAdapterReader(props: ReaderProps) {
-  if (props.source.format !== 'csv') {
-    return null
-  }
-  return (
-    <CsvReader
-      csvContent={props.source.content}
-      fileName={props.fileName}
-      docKey={props.docKey}
-      theme={props.theme}
-      themePreference={props.themePreference}
-      onSelectTheme={props.onSelectTheme}
-      onHome={props.onHome}
-      onOpenLibrary={props.onOpenLibrary}
-    />
-  )
+/** What every reader takes, less the document itself. */
+function shellProps({ source: _source, ...rest }: ReaderProps) {
+  return rest
 }
 
 const markdownAdapter: DocumentAdapter = {
@@ -105,15 +49,17 @@ const markdownAdapter: DocumentAdapter = {
   label: 'Markdown',
   extensions: ['.md', '.markdown'],
   mimeTypes: ['text/markdown', 'text/plain'],
-  readFile: async (file) => {
-    const content = await file.text()
+  read: async (data) => {
+    const content = decodeText(data)
     return { source: { format: 'markdown', content }, fingerprint: content }
   },
-  readResponse: async (response) => {
-    const content = await response.text()
-    return { source: { format: 'markdown', content }, fingerprint: content }
+  loadReader: async () => {
+    const { default: MarkdownReader } = await import('../Reader')
+    return (props) =>
+      props.source.format === 'markdown' ? (
+        <MarkdownReader {...shellProps(props)} markdown={props.source.content} />
+      ) : null
   },
-  Reader: MarkdownAdapterReader,
 }
 
 const pdfAdapter: DocumentAdapter = {
@@ -121,33 +67,17 @@ const pdfAdapter: DocumentAdapter = {
   label: 'PDF',
   extensions: ['.pdf'],
   mimeTypes: ['application/pdf'],
-  readFile: async (file) => {
-    const data = await file.arrayBuffer()
-    return { source: { format: 'pdf', data }, fingerprint: hashArrayBuffer(data) }
+  read: async (data) => ({
+    source: { format: 'pdf', data },
+    fingerprint: hashArrayBuffer(data),
+  }),
+  loadReader: async () => {
+    const { default: PdfReader } = await import('../pdf/PdfReader')
+    return (props) =>
+      props.source.format === 'pdf' ? (
+        <PdfReader {...shellProps(props)} pdfSource={props.source.data} />
+      ) : null
   },
-  readResponse: async (response) => {
-    const data = await response.arrayBuffer()
-    return { source: { format: 'pdf', data }, fingerprint: hashArrayBuffer(data) }
-  },
-  Reader: PdfAdapterReader,
-}
-
-function ImageAdapterReader(props: ReaderProps) {
-  if (props.source.format !== 'image') {
-    return null
-  }
-  return (
-    <ImageReader
-      imageData={props.source.data}
-      fileName={props.fileName}
-      docKey={props.docKey}
-      theme={props.theme}
-      themePreference={props.themePreference}
-      onSelectTheme={props.onSelectTheme}
-      onHome={props.onHome}
-      onOpenLibrary={props.onOpenLibrary}
-    />
-  )
 }
 
 const csvAdapter: DocumentAdapter = {
@@ -155,33 +85,17 @@ const csvAdapter: DocumentAdapter = {
   label: 'CSV',
   extensions: ['.csv'],
   mimeTypes: ['text/csv'],
-  readFile: async (file) => {
-    const content = await file.text()
+  read: async (data) => {
+    const content = decodeText(data)
     return { source: { format: 'csv', content }, fingerprint: content }
   },
-  readResponse: async (response) => {
-    const content = await response.text()
-    return { source: { format: 'csv', content }, fingerprint: content }
+  loadReader: async () => {
+    const { default: CsvReader } = await import('../csv/CsvReader')
+    return (props) =>
+      props.source.format === 'csv' ? (
+        <CsvReader {...shellProps(props)} csvContent={props.source.content} />
+      ) : null
   },
-  Reader: CsvAdapterReader,
-}
-
-function ExcelAdapterReader(props: ReaderProps) {
-  if (props.source.format !== 'excel') {
-    return null
-  }
-  return (
-    <CsvReader
-      csvContent={props.source.content}
-      fileName={props.fileName}
-      docKey={props.docKey}
-      theme={props.theme}
-      themePreference={props.themePreference}
-      onSelectTheme={props.onSelectTheme}
-      onHome={props.onHome}
-      onOpenLibrary={props.onOpenLibrary}
-    />
-  )
 }
 
 const excelAdapter: DocumentAdapter = {
@@ -192,35 +106,18 @@ const excelAdapter: DocumentAdapter = {
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     'application/vnd.ms-excel',
   ],
-  readFile: async (file) => {
-    const data = await file.arrayBuffer()
+  read: async (data) => {
+    const { excelToCsv } = await import('../excel/excelToCsv')
     const content = excelToCsv(data)
     return { source: { format: 'excel', content }, fingerprint: content }
   },
-  readResponse: async (response) => {
-    const data = await response.arrayBuffer()
-    const content = excelToCsv(data)
-    return { source: { format: 'excel', content }, fingerprint: content }
+  loadReader: async () => {
+    const { default: CsvReader } = await import('../csv/CsvReader')
+    return (props) =>
+      props.source.format === 'excel' ? (
+        <CsvReader {...shellProps(props)} csvContent={props.source.content} />
+      ) : null
   },
-  Reader: ExcelAdapterReader,
-}
-
-function DocxAdapterReader(props: ReaderProps) {
-  if (props.source.format !== 'docx') {
-    return null
-  }
-  return (
-    <DocxReader
-      docxData={props.source.data}
-      fileName={props.fileName}
-      docKey={props.docKey}
-      theme={props.theme}
-      themePreference={props.themePreference}
-      onSelectTheme={props.onSelectTheme}
-      onHome={props.onHome}
-      onOpenLibrary={props.onOpenLibrary}
-    />
-  )
 }
 
 const docxAdapter: DocumentAdapter = {
@@ -232,33 +129,17 @@ const docxAdapter: DocumentAdapter = {
   mimeTypes: [
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   ],
-  readFile: async (file) => {
-    const data = await file.arrayBuffer()
-    return { source: { format: 'docx', data }, fingerprint: hashArrayBuffer(data) }
+  read: async (data) => ({
+    source: { format: 'docx', data },
+    fingerprint: hashArrayBuffer(data),
+  }),
+  loadReader: async () => {
+    const { default: DocxReader } = await import('../docx/DocxReader')
+    return (props) =>
+      props.source.format === 'docx' ? (
+        <DocxReader {...shellProps(props)} docxData={props.source.data} />
+      ) : null
   },
-  readResponse: async (response) => {
-    const data = await response.arrayBuffer()
-    return { source: { format: 'docx', data }, fingerprint: hashArrayBuffer(data) }
-  },
-  Reader: DocxAdapterReader,
-}
-
-function PptxAdapterReader(props: ReaderProps) {
-  if (props.source.format !== 'pptx') {
-    return null
-  }
-  return (
-    <PptxReader
-      pptxData={props.source.data}
-      fileName={props.fileName}
-      docKey={props.docKey}
-      theme={props.theme}
-      themePreference={props.themePreference}
-      onSelectTheme={props.onSelectTheme}
-      onHome={props.onHome}
-      onOpenLibrary={props.onOpenLibrary}
-    />
-  )
 }
 
 const pptxAdapter: DocumentAdapter = {
@@ -268,15 +149,17 @@ const pptxAdapter: DocumentAdapter = {
   mimeTypes: [
     'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   ],
-  readFile: async (file) => {
-    const data = await file.arrayBuffer()
-    return { source: { format: 'pptx', data }, fingerprint: hashArrayBuffer(data) }
+  read: async (data) => ({
+    source: { format: 'pptx', data },
+    fingerprint: hashArrayBuffer(data),
+  }),
+  loadReader: async () => {
+    const { default: PptxReader } = await import('../pptx/PptxReader')
+    return (props) =>
+      props.source.format === 'pptx' ? (
+        <PptxReader {...shellProps(props)} pptxData={props.source.data} />
+      ) : null
   },
-  readResponse: async (response) => {
-    const data = await response.arrayBuffer()
-    return { source: { format: 'pptx', data }, fingerprint: hashArrayBuffer(data) }
-  },
-  Reader: PptxAdapterReader,
 }
 
 const imageAdapter: DocumentAdapter = {
@@ -289,65 +172,22 @@ const imageAdapter: DocumentAdapter = {
     'image/webp',
     'image/gif',
     'image/bmp',
+    'image/avif',
     'image/tiff',
     'image/x-exr',
     'image/vnd.radiance',
   ],
-  readFile: async (file) => {
-    const data = await file.arrayBuffer()
-    return {
-      source: { format: 'image', data, fileName: file.name },
-      fingerprint: hashArrayBuffer(data),
-    }
+  read: async (data, fileName) => ({
+    source: { format: 'image', data, fileName },
+    fingerprint: hashArrayBuffer(data),
+  }),
+  loadReader: async () => {
+    const { default: ImageReader } = await import('../image/ImageReader')
+    return (props) =>
+      props.source.format === 'image' ? (
+        <ImageReader {...shellProps(props)} imageData={props.source.data} />
+      ) : null
   },
-  readResponse: async (response) => {
-    const data = await response.arrayBuffer()
-    const fileName = parseFileNameFromResponse(response)
-    return {
-      source: { format: 'image', data, fileName },
-      fingerprint: hashArrayBuffer(data),
-    }
-  },
-  Reader: ImageAdapterReader,
-}
-
-function parseFileNameFromResponse(response: Response) {
-  const disposition = response.headers.get('content-disposition') ?? ''
-  const match = disposition.match(/filename=\"?([^\";]+)\"?/i)
-  if (match?.[1]) {
-    return match[1]
-  }
-
-  try {
-    const url = new URL(response.url)
-    const base = decodeURIComponent(url.pathname.split('/').pop() ?? '')
-    if (base) {
-      return base
-    }
-  } catch {
-    // ignore
-  }
-
-  return 'image.png'
-}
-
-function CodeAdapterReader(props: ReaderProps) {
-  if (props.source.format !== 'code') {
-    return null
-  }
-  return (
-    <CodeReader
-      content={props.source.content}
-      language={props.source.language}
-      fileName={props.fileName}
-      docKey={props.docKey}
-      theme={props.theme}
-      themePreference={props.themePreference}
-      onSelectTheme={props.onSelectTheme}
-      onHome={props.onHome}
-      onOpenLibrary={props.onOpenLibrary}
-    />
-  )
 }
 
 const codeAdapter: DocumentAdapter = {
@@ -376,24 +216,23 @@ const codeAdapter: DocumentAdapter = {
     'application/x-yaml',
     'text/yaml',
   ],
-  readFile: async (file) => {
-    const content = await file.text()
-    const language = detectCodeLanguage(file.name, content)
-    return {
-      source: { format: 'code', content, language },
-      fingerprint: content,
-    }
-  },
-  readResponse: async (response) => {
-    const content = await response.text()
-    const fileName = parseFileNameFromResponse(response)
+  read: async (data, fileName) => {
+    const { detectCodeLanguage } = await import('../code/detectLanguage')
+    const content = decodeText(data)
     const language = detectCodeLanguage(fileName, content)
-    return {
-      source: { format: 'code', content, language },
-      fingerprint: content,
-    }
+    return { source: { format: 'code', content, language }, fingerprint: content }
   },
-  Reader: CodeAdapterReader,
+  loadReader: async () => {
+    const { default: CodeReader } = await import('../code/CodeReader')
+    return (props) =>
+      props.source.format === 'code' ? (
+        <CodeReader
+          {...shellProps(props)}
+          content={props.source.content}
+          language={props.source.language}
+        />
+      ) : null
+  },
 }
 
 export const DOCUMENT_ADAPTERS: DocumentAdapter[] = [
@@ -416,13 +255,22 @@ export function adapterForFormat(format: DocumentFormat): DocumentAdapter {
   )
 }
 
-export function adapterForFileName(fileName: string): DocumentAdapter {
-  const lower = fileName.toLowerCase()
-  return (
-    DOCUMENT_ADAPTERS.find((adapter) =>
-      adapter.extensions.some((extension) => lower.endsWith(extension)),
-    ) ?? FALLBACK_ADAPTER
-  )
+const readerComponents = new Map<DocumentFormat, ComponentType<ReaderProps>>()
+
+/** The reader for a format, if it has been fetched already. */
+export function loadedReader(format: DocumentFormat) {
+  return readerComponents.get(format)
+}
+
+export async function preloadReader(format: DocumentFormat) {
+  const loaded = readerComponents.get(format)
+  if (loaded) {
+    return loaded
+  }
+
+  const component = await adapterForFormat(format).loadReader()
+  readerComponents.set(format, component)
+  return component
 }
 
 /** Value for <input accept="…"> covering every supported format. */

@@ -16,8 +16,6 @@ export type CsvDocumentIndex = {
   rows: string[][]
   rowCount: number
   colCount: number
-  plainText: string
-  fullText: string
   sections: CsvRowSection[]
   errors: CsvParseError[]
 }
@@ -48,47 +46,38 @@ function buildColumnHeaders(colCount: number) {
   return Array.from({ length: colCount }, (_, index) => csvColumnLabel(index))
 }
 
-function buildSectionsAndFullText(columnHeaders: string[], rows: string[][]) {
-  const sections: CsvRowSection[] = []
-  const parts: string[] = []
-
+function buildSections(columnHeaders: string[], rows: string[][]): CsvRowSection[] {
   if (rows.length === 0) {
-    if (columnHeaders.length > 0) {
-      sections.push({
-        id: 'csv-header',
-        text: 'Header',
-        level: 1,
-        startRow: 0,
-        endRow: 0,
-      })
-      parts.push(`### Header\n${columnHeaders.join('\t')}`)
-    }
-
-    return { sections, fullText: parts.join('\n\n') }
+    return columnHeaders.length > 0
+      ? [{ id: 'csv-header', text: 'Header', level: 1, startRow: 0, endRow: 0 }]
+      : []
   }
 
-  const headerLine = columnHeaders.join('\t')
-
+  const sections: CsvRowSection[] = []
   for (let start = 0; start < rows.length; start += ROWS_PER_SECTION) {
     const end = Math.min(start + ROWS_PER_SECTION, rows.length)
-    const id = `csv-rows-${start + 1}-${end}`
-    const text = `Rows ${start + 1}–${end}`
     sections.push({
-      id,
-      text,
+      id: `csv-rows-${start + 1}-${end}`,
+      text: `Rows ${start + 1}–${end}`,
       level: 1,
       startRow: start,
       endRow: end - 1,
     })
-
-    const rowLines = rows
-      .slice(start, end)
-      .map((row) => row.join('\t'))
-      .join('\n')
-    parts.push(`### ${text}\n${headerLine}\n${rowLines}`)
   }
+  return sections
+}
 
-  return { sections, fullText: parts.join('\n\n') }
+/** The sheet as text for the assistant. As large as the file: build on demand. */
+export function csvFullText(index: CsvDocumentIndex) {
+  const headerLine = index.headers.join('\t')
+  return index.sections
+    .map((section) => {
+      const lines = index.rows
+        .slice(section.startRow, section.endRow + 1)
+        .map((row) => row.join('\t'))
+      return `### ${section.text}\n${headerLine}\n${lines.join('\n')}`
+    })
+    .join('\n\n')
 }
 
 export function csvCellGlobalOffset(row: number, col: number, colCount: number) {
@@ -128,27 +117,22 @@ export function buildCsvDocumentIndex(raw: string): CsvDocumentIndex {
       rows: [],
       rowCount: 0,
       colCount: 0,
-      plainText: '',
-      fullText: '',
       sections: [],
       errors,
     }
   }
 
-  const colCount = Math.max(...nonEmptyRows.map((row) => row.length), 0)
+  const colCount = nonEmptyRows.reduce((most, row) => Math.max(most, row.length), 0)
   const headers = buildColumnHeaders(colCount)
   const rows = nonEmptyRows.map((row) => normalizeRow(row, colCount))
 
-  const plainText = rows.map((row) => row.join('\t')).join('\n')
-  const { sections, fullText } = buildSectionsAndFullText(headers, rows)
+  const sections = buildSections(headers, rows)
 
   return {
     headers,
     rows,
     rowCount: rows.length,
     colCount,
-    plainText,
-    fullText,
     sections,
     errors,
   }

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { condensedActiveId, condenseSections } from './condenseSections'
 
 export type TocRailSection = {
   id: string
@@ -21,7 +22,7 @@ type TocRailProps = {
 }
 
 // Above this the rail stops being a glanceable map and becomes noise.
-const MAX_TICKS = 60
+export const MAX_TICKS = 60
 
 /**
  * Whisper-quiet section map: thin ticks in the left margin, one per section,
@@ -36,12 +37,24 @@ export function TocRail({
   onNavigate,
   onExpandedChange,
 }: TocRailProps) {
+  const railRef = useRef<HTMLElement | null>(null)
   const [expanded, setExpanded] = useState(false)
-  const railHidden = hidden || sections.length < 2 || sections.length > MAX_TICKS
+  const railHidden = hidden || sections.length < 2
+  const shown = useMemo(() => condenseSections(sections, MAX_TICKS), [sections])
+  const shownActiveId = condensedActiveId(sections, shown, activeId)
 
   useEffect(() => {
     onExpandedChange?.(expanded && !railHidden)
   }, [expanded, railHidden, onExpandedChange])
+
+  // Open on the part of a long list the reader is in.
+  useEffect(() => {
+    const rail = railRef.current
+    const active = expanded ? rail?.querySelector<HTMLElement>('.toc-rail-item.active') : null
+    if (rail && active) {
+      rail.scrollTop = active.offsetTop - (rail.clientHeight - active.offsetHeight) / 2
+    }
+  }, [expanded])
 
   if (railHidden) {
     return null
@@ -51,6 +64,7 @@ export function TocRail({
 
   return (
     <nav
+      ref={railRef}
       className={[
         'toc-rail',
         expanded ? 'toc-rail-expanded' : '',
@@ -62,7 +76,7 @@ export function TocRail({
       onMouseEnter={() => setExpanded(true)}
       onMouseLeave={() => setExpanded(false)}
     >
-      {sections.map((section) => {
+      {shown.map((section) => {
         const thumbnail = thumbnails?.[section.id]
 
         return (
@@ -72,7 +86,7 @@ export function TocRail({
             className={[
               'toc-rail-item',
               `toc-rail-l${Math.min(section.level ?? 2, 3)}`,
-              section.id === activeId ? 'active' : '',
+              section.id === shownActiveId ? 'active' : '',
             ]
               .filter(Boolean)
               .join(' ')}

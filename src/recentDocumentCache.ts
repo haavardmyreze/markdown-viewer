@@ -4,38 +4,38 @@ const DB_NAME = 'mdv-recent-cache'
 const STORE_NAME = 'documents'
 const DB_VERSION = 1
 
-const memoryCache = new Map<string, OpenDocument>()
+/**
+ * Only documents IndexedDB refused (private windows, full disk). Everything
+ * else is read back from disk when it is opened, so that a library of large
+ * files does not sit in memory.
+ */
+const unsaved = new Map<string, OpenDocument>()
 
-function cloneOpenDocument(doc: OpenDocument): OpenDocument {
-  if (doc.source.format === 'pdf') {
-    return {
-      ...doc,
-      source: {
-        format: 'pdf',
-        data: doc.source.data.slice(0),
-      },
-    }
-  }
-
-  if (doc.source.format === 'image') {
-    return {
-      ...doc,
-      source: {
-        format: 'image',
-        data: doc.source.data.slice(0),
-        fileName: doc.source.fileName,
-      },
-    }
-  }
-
-  return doc
-}
+let database: Promise<IDBDatabase> | null = null
 
 function openDb(): Promise<IDBDatabase> {
+  database ??= connect().catch((error: unknown) => {
+    database = null
+    throw error
+  })
+  return database
+}
+
+function connect(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION)
     request.onerror = () => reject(request.error ?? new Error('IndexedDB open failed'))
-    request.onsuccess = () => resolve(request.result)
+    request.onsuccess = () => {
+      const db = request.result
+      db.onclose = () => {
+        database = null
+      }
+      db.onversionchange = () => {
+        db.close()
+        database = null
+      }
+      resolve(db)
+    }
     request.onupgradeneeded = () => {
       const db = request.result
       if (!db.objectStoreNames.contains(STORE_NAME)) {
@@ -68,46 +68,26 @@ function withStore<T>(
   )
 }
 
-export function rememberRecentDocumentInMemory(docKey: string, doc: OpenDocument) {
-  if (doc.libraryId) {
-    return
-  }
-
-  memoryCache.set(docKey, cloneOpenDocument(doc))
-}
-
 export async function cacheRecentDocument(docKey: string, doc: OpenDocument) {
-  if (doc.libraryId) {
-    return
-  }
-
-  const snapshot = cloneOpenDocument(doc)
-  rememberRecentDocumentInMemory(docKey, snapshot)
-
   try {
-    await withStore('readwrite', (store) => store.put(snapshot, docKey))
+    await withStore('readwrite', (store) => store.put(doc, docKey))
+    unsaved.delete(docKey)
   } catch {
-    // IndexedDB may be unavailable; memory cache still helps this session.
+    unsaved.set(docKey, doc)
   }
 }
 
 export async function loadCachedRecentDocument(docKey: string): Promise<OpenDocument | null> {
-  const cached = memoryCache.get(docKey)
-  if (cached) {
-    return cloneOpenDocument(cached)
+  const kept = unsaved.get(docKey)
+  if (kept) {
+    return kept
   }
 
   try {
     const doc = await withStore<OpenDocument | undefined>('readonly', (store) =>
       store.get(docKey),
     )
-    if (!doc) {
-      return null
-    }
-
-    const snapshot = cloneOpenDocument(doc)
-    memoryCache.set(docKey, snapshot)
-    return snapshot
+    return doc ?? null
   } catch {
     return null
   }
@@ -116,9 +96,9 @@ export async function loadCachedRecentDocument(docKey: string): Promise<OpenDocu
 export async function pruneRecentDocumentCache(validDocKeys: string[]) {
   const keep = new Set(validDocKeys)
 
-  for (const key of memoryCache.keys()) {
+  for (const key of unsaved.keys()) {
     if (!keep.has(key)) {
-      memoryCache.delete(key)
+      unsaved.delete(key)
     }
   }
 
@@ -148,8 +128,4 @@ export async function pruneRecentDocumentCache(validDocKeys: string[]) {
   } catch {
     // ignore prune errors
   }
-}
-
-export function clearRecentDocumentMemoryCache() {
-  memoryCache.clear()
 }

@@ -57,7 +57,8 @@ export default function PptxReader({
   const [loadError, setLoadError] = useState('')
   const [slides, setSlides] = useState<PptxSlide[] | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
-  const [findCount, setFindCount] = useState(0)
+  const [findMarks, setFindMarks] = useState<HTMLElement[]>([])
+  const findCount = findMarks.length
   const [findIndex, setFindIndex] = useState(0)
   const [assistantPrefill, setAssistantPrefill] = useState<{
     text: string
@@ -107,7 +108,7 @@ export default function PptxReader({
   useEffect(() => {
     if (!searchOpen || !trimmedSearchQuery || !slides) {
       findMarksRef.current = []
-      setFindCount(0)
+      setFindMarks([])
       setFindIndex(0)
       return
     }
@@ -121,7 +122,7 @@ export default function PptxReader({
     const timer = window.setTimeout(() => {
       controller = applyFindHighlights(scope, trimmedSearchQuery)
       findMarksRef.current = controller.marks
-      setFindCount(controller.marks.length)
+      setFindMarks(controller.marks)
       setFindIndex(0)
     }, 220)
 
@@ -142,7 +143,7 @@ export default function PptxReader({
       mark.classList.toggle('find-current', index === findIndex)
     })
     marks[findIndex]?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  }, [findIndex, findCount])
+  }, [findIndex, findMarks])
 
   const stepFind = useCallback((direction: 1 | -1) => {
     setFindIndex((current) => {
@@ -156,7 +157,7 @@ export default function PptxReader({
 
   const searchResults = useMemo(
     () =>
-      findMarksRef.current.map((mark, index) => ({
+      findMarks.map((mark, index) => ({
         id: `match-${index}`,
         text:
           mark.closest('.pptx-slide')?.querySelector('.pptx-slide-number')?.textContent ??
@@ -164,7 +165,7 @@ export default function PptxReader({
           '',
         snippet: mark.closest('p')?.textContent?.trim().slice(0, 160),
       })),
-    [findCount],
+    [findMarks],
   )
 
   const focusSearchInput = useCallback(() => {

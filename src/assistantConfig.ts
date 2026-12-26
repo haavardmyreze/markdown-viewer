@@ -7,46 +7,39 @@ export type AssistantSettings = {
   claude: ClaudeConfig
 }
 
-const DEFAULT_CLAUDE_MODEL = 'claude-3-5-haiku-20241022'
-
-const LEGACY_CLAUDE_MODEL_MAP: Record<string, string> = {
-  'claude-3-5-haiku-latest': 'claude-3-5-haiku-20241022',
-  'claude-sonnet-4-20250514': 'claude-3-5-haiku-20241022',
-  'claude-3-7-sonnet-latest': 'claude-3-5-haiku-20241022',
-  'claude-3-5-sonnet-latest': 'claude-3-5-haiku-20241022',
-}
-
+/** The first one is the default. */
 export const CLAUDE_MODELS = [
-  { id: 'claude-3-5-haiku-20241022', label: 'Claude 3.5 Haiku' },
+  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 — fast, cheapest' },
+  { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6' },
+  { id: 'claude-opus-5-6', label: 'Claude Opus 5.6 — most thorough' },
 ] as const
 
-function loadClaudeConfig(): ClaudeConfig {
-  try {
-    const apiKey = localStorage.getItem('mdv-claude-api-key') ?? ''
-    const stored = localStorage.getItem('mdv-claude-model') ?? DEFAULT_CLAUDE_MODEL
-    const model = LEGACY_CLAUDE_MODEL_MAP[stored] ?? stored
-    return { apiKey, model }
-  } catch {
-    return { apiKey: '', model: DEFAULT_CLAUDE_MODEL }
-  }
+const API_KEY = 'mdv-claude-api-key'
+const MODEL_KEY = 'mdv-claude-model'
+
+/** A stored model that is no longer offered falls back to the default. */
+function knownModel(id: string | null) {
+  return CLAUDE_MODELS.find((model) => model.id === id)?.id ?? CLAUDE_MODELS[0].id
 }
 
 export function loadAssistantSettings(): AssistantSettings {
-  return {
-    claude: loadClaudeConfig(),
+  try {
+    return {
+      claude: {
+        apiKey: localStorage.getItem(API_KEY) ?? '',
+        model: knownModel(localStorage.getItem(MODEL_KEY)),
+      },
+    }
+  } catch {
+    return { claude: { apiKey: '', model: CLAUDE_MODELS[0].id } }
   }
 }
 
-export function saveClaudeConfig(config: ClaudeConfig) {
+export function persistAssistantSettings({ claude }: AssistantSettings) {
   try {
-    const model = LEGACY_CLAUDE_MODEL_MAP[config.model] ?? config.model
-    localStorage.setItem('mdv-claude-api-key', config.apiKey.trim())
-    localStorage.setItem('mdv-claude-model', model)
+    localStorage.setItem(API_KEY, claude.apiKey.trim())
+    localStorage.setItem(MODEL_KEY, claude.model)
   } catch {
     // ignore persistence errors
   }
-}
-
-export function persistAssistantSettings(settings: AssistantSettings) {
-  saveClaudeConfig(settings.claude)
 }

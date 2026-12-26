@@ -10,8 +10,11 @@ import {
   useState,
 } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
-import remarkGfm from 'remark-gfm'
-import rehypeRaw from 'rehype-raw'
+import {
+  markdownRehypePlugins,
+  markdownRemarkPlugins,
+  markdownUrl,
+} from './markdown/sanitize'
 import { type Theme, type ThemePreference } from './theme'
 import DocAssistant from './DocAssistant'
 import DocComments from './DocComments'
@@ -20,7 +23,7 @@ import { applyCommentHighlights } from './markdown/commentHighlights'
 import { getPlainTextProjection } from './markdown/plainText'
 import { buildSearchSections, searchSections } from './documentSearch'
 import { useDocumentComments, type CommentAnchor } from './documentComments'
-import { headingId } from './headings'
+import { decodeFragment, headingId } from './headings'
 import {
   computeBlockMeta,
   splitMarkdownBlocks,
@@ -246,8 +249,9 @@ const MarkdownUnit = memo(function MarkdownUnit({
   return (
     <ReactMarkdown
       components={{ ...markdownCodeComponents, ...unit.components }}
-      rehypePlugins={[rehypeRaw]}
-      remarkPlugins={[remarkGfm]}
+      rehypePlugins={markdownRehypePlugins}
+      remarkPlugins={markdownRemarkPlugins}
+      urlTransform={markdownUrl}
     >
       {content}
     </ReactMarkdown>
@@ -371,7 +375,7 @@ function Reader({
     () => toc.some((entry) => entry.level === 1),
     [toc],
   )
-  const searchIndex = useMemo(() => buildSearchSections(markdown), [markdown])
+  const searchIndex = useMemo(() => buildSearchSections(normalizedMarkdown, toc), [normalizedMarkdown, toc])
   const searchResults = useMemo(
     () => searchSections(searchIndex, searchQuery),
     [searchIndex, searchQuery],
@@ -576,6 +580,8 @@ function Reader({
       return (current + direction + count) % count
     })
   }, [])
+
+  const openComments = useCallback(() => openPanel('comments'), [openPanel])
 
   const focusSearchInput = useCallback(() => {
     window.requestAnimationFrame(() => {
@@ -850,7 +856,7 @@ function Reader({
 
   useEffect(() => {
     const updateFromHash = () => {
-      const hash = decodeURIComponent(window.location.hash.replace('#', ''))
+      const hash = decodeFragment(window.location.hash.replace('#', ''))
       if (!hash) {
         return
       }
@@ -1197,6 +1203,7 @@ function Reader({
 
       <DocComments
         open={commentsOpen}
+        onOpen={openComments}
         onClose={() => panels.close('comments')}
         docColRef={docColRef}
         markdown={normalizedMarkdown}
@@ -1292,8 +1299,9 @@ function Reader({
             <div className="paper-page measure-page">
               <ReactMarkdown
                 components={markdownCodeComponents}
-                rehypePlugins={[rehypeRaw]}
-                remarkPlugins={[remarkGfm]}
+                rehypePlugins={markdownRehypePlugins}
+                remarkPlugins={markdownRemarkPlugins}
+                urlTransform={markdownUrl}
               >
                 {displayMarkdown}
               </ReactMarkdown>

@@ -1,38 +1,23 @@
-import type { SectionRef } from '../headings'
-import { pageNumberFromSectionId } from './pdfDocument'
+import type { PdfSection } from './pdfDocument'
 
-export function findActiveSectionForPage(sections: SectionRef[], pageNumber: number) {
-  if (sections.length === 0) {
-    return `pdf-page-${pageNumber}`
-  }
+/** Last contents entry at or before a position in the document. */
+export function findActiveSection(sections: PdfSection[], page: number, y: number) {
+  let active: PdfSection | null = null
 
-  let active = sections[0].id
   for (const section of sections) {
-    const sectionPage = pageNumberFromSectionId(section.id)
-    if (sectionPage <= pageNumber) {
-      active = section.id
+    const reached = section.page < page || (section.page === page && section.y <= y)
+    if (!reached) {
+      continue
+    }
+    // Outlines are not always in reading order.
+    if (
+      !active ||
+      section.page > active.page ||
+      (section.page === active.page && section.y >= active.y)
+    ) {
+      active = section
     }
   }
 
-  return active
-}
-
-export function computeFitZoom(
-  basePageWidth: number,
-  basePageHeight: number,
-  containerWidth: number,
-  containerHeight: number,
-  mode: 'width' | 'height',
-) {
-  const horizontalPadding = 96
-  const verticalPadding = 48
-  const availableWidth = Math.max(240, containerWidth - horizontalPadding)
-  const availableHeight = Math.max(240, containerHeight - verticalPadding)
-
-  const scale =
-    mode === 'width'
-      ? availableWidth / basePageWidth
-      : availableHeight / basePageHeight
-
-  return Math.max(0.5, Math.min(3, scale))
+  return (active ?? sections[0])?.id ?? ''
 }

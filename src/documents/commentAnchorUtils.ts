@@ -19,7 +19,8 @@ export function isCodeCommentAnchor(anchor: CommentAnchor): anchor is CodeCommen
 
 export function getCommentAnchorSortKey(anchor: CommentAnchor) {
   if (isPdfCommentAnchor(anchor)) {
-    return anchor.globalOffset
+    // Page first: a PDF's text offsets are not known until all of it is read.
+    return anchor.page * 1e7 + anchor.charOffset
   }
 
   if (isCsvCommentAnchor(anchor)) {

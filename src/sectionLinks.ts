@@ -1,6 +1,6 @@
-import { headingId, type SectionRef } from './headings'
+import { decodeFragment, headingId, type SectionRef } from './headings'
 
-export function escapeRegExp(text: string) {
+function escapeRegExp(text: string) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
@@ -46,7 +46,7 @@ function partitionGfmTables(text: string) {
 }
 
 const MIN_LINKABLE_HEADING_CHARS = 3
-const DEFAULT_LINK_GUIDE_MAX = 60
+const DEFAULT_LINK_GUIDE_MAX = 400
 const MAX_FOOTER_SECTIONS = 12
 
 function normalizeSectionLabel(text: string) {
@@ -56,17 +56,47 @@ function normalizeSectionLabel(text: string) {
     .replace(/^\d+[\.)]?\s+/, '')
 }
 
-function sectionMentionPatterns(section: SectionRef) {
-  const patterns = [section.text]
-  const withoutNumber = section.text.replace(/^\d+[\.)]\s+/, '').trim()
-  if (withoutNumber !== section.text && withoutNumber.length >= MIN_LINKABLE_HEADING_CHARS) {
-    patterns.push(withoutNumber)
+type MentionIndex = { pattern: RegExp; byLabel: Map<string, SectionRef> } | null
+
+const mentionIndexes = new WeakMap<SectionRef[], MentionIndex>()
+
+/**
+ * One expression that finds every section name, longest first. A single pass
+ * cannot link inside a link it has just made, which one pass per section did.
+ */
+function mentionIndex(sections: SectionRef[]): MentionIndex {
+  const cached = mentionIndexes.get(sections)
+  if (cached !== undefined) {
+    return cached
   }
-  return patterns
+
+  const byLabel = new Map<string, SectionRef>()
+  for (const section of sections) {
+    for (const label of [section.text, section.text.replace(/^\d+[.)]\s+/, '')]) {
+      const key = label.trim().toLowerCase()
+      if (key.length >= MIN_LINKABLE_HEADING_CHARS && !byLabel.has(key)) {
+        byLabel.set(key, section)
+      }
+    }
+  }
+
+  const labels = [...byLabel.keys()].sort((left, right) => right.length - left.length)
+  const index =
+    labels.length === 0
+      ? null
+      : {
+          byLabel,
+          pattern: new RegExp(
+            `(?<![\\p{L}\\p{N}_])(?:${labels.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`,
+            'giu',
+          ),
+        }
+  mentionIndexes.set(sections, index)
+  return index
 }
 
 function resolveSectionByHrefId(rawId: string, sections: SectionRef[]) {
-  const id = decodeURIComponent(rawId.trim())
+  const id = decodeFragment(rawId.trim())
   if (!id) {
     return null
   }
@@ -98,22 +128,6 @@ function resolveSectionByLabel(label: string, sections: SectionRef[]) {
   return (
     sections.find((section) => normalizeSectionLabel(section.text) === normalizedLabel) ?? null
   )
-}
-
-function sectionMentionedInText(content: string, section: SectionRef) {
-  for (const pattern of sectionMentionPatterns(section)) {
-    if (pattern.length < MIN_LINKABLE_HEADING_CHARS) {
-      continue
-    }
-
-    const escaped = escapeRegExp(pattern)
-    const boundaryPattern = new RegExp(`(?:^|[^\\w])${escaped}(?:[^\\w]|$)`, 'i')
-    if (boundaryPattern.test(content)) {
-      return true
-    }
-  }
-
-  return false
 }
 
 export function orderSectionsByDocument(
@@ -149,13 +163,10 @@ export function extractReferencedSections(content: string, sections: SectionRef[
     add(resolveSectionByHrefId(rawId, sections) ?? resolveSectionByLabel(label, sections))
   }
 
-  const sorted = [...sections].sort((left, right) => right.text.length - left.text.length)
-  for (const section of sorted) {
-    if (seen.has(section.id)) {
-      continue
-    }
-    if (sectionMentionedInText(content, section)) {
-      add(section)
+  const index = mentionIndex(sections)
+  if (index) {
+    for (const match of content.matchAll(index.pattern)) {
+      add(index.byLabel.get(match[0].toLowerCase()))
     }
   }
 
@@ -163,45 +174,22 @@ export function extractReferencedSections(content: string, sections: SectionRef[
 }
 
 function linkifyPlainSegment(text: string, sections: SectionRef[]) {
-  let result = text
-
-  for (const section of sections) {
-    for (const pattern of sectionMentionPatterns(section)) {
-      if (pattern.length < MIN_LINKABLE_HEADING_CHARS) {
-        continue
-      }
-
-      const escaped = escapeRegExp(pattern)
-      result = result.replace(
-        new RegExp(`\\*\\*(${escaped})\\*\\*`, 'gi'),
-        `[$1](#${section.id})`,
-      )
-    }
+  const index = mentionIndex(sections)
+  if (!index) {
+    return text
   }
 
-  const withoutLinks = result.split(EXISTING_LINK_RE)
-  return withoutLinks
-    .map((segment) => {
-      if (segment.startsWith('[')) {
-        return segment
-      }
-
-      let next = segment
-      for (const section of sections) {
-        for (const pattern of sectionMentionPatterns(section)) {
-          if (pattern.length < MIN_LINKABLE_HEADING_CHARS) {
-            continue
-          }
-
-          const escaped = escapeRegExp(pattern)
-          next = next.replace(
-            new RegExp(`(?<!\\[)(${escaped})(?!\\]\\()`, 'gi'),
-            `[$1](#${section.id})`,
-          )
-        }
-      }
-      return next
-    })
+  return text
+    .split(EXISTING_LINK_RE)
+    .map((segment, position) =>
+      // Odd positions are the links the split captured.
+      position % 2 === 1
+        ? segment
+        : segment.replace(index.pattern, (label) => {
+            const section = index.byLabel.get(label.toLowerCase())
+            return section ? `[${label}](#${section.id})` : label
+          }),
+    )
     .join('')
 }
 
@@ -211,7 +199,6 @@ export function linkifySectionMentions(content: string, sections: SectionRef[]) 
     return content
   }
 
-  const sorted = [...sections].sort((left, right) => right.text.length - left.text.length)
   const fencedParts = content.split(FENCED_CODE_RE)
 
   return fencedParts
@@ -231,7 +218,7 @@ export function linkifySectionMentions(content: string, sections: SectionRef[]) 
             .map((block) =>
               block.kind === 'table'
                 ? block.content
-                : linkifyPlainSegment(block.content, sorted),
+                : linkifyPlainSegment(block.content, sections),
             )
             .join('\n')
         })

@@ -1,5 +1,4 @@
 import {
-  type ChangeEvent,
   useCallback,
   useEffect,
   useMemo,
@@ -19,7 +18,7 @@ import { getLibraryDoc, type LibraryDoc } from './library'
 import { formatRecentFormatLabel, formatRecentOpenedAgo, type RecentDocument } from './recentDocuments'
 import { type ThemePreference } from './theme'
 import { DocumentFormatPreview } from './ui/DocumentFormatPreview'
-import { loadDocumentThumbnail } from './ui/documentThumbnails'
+import { loadDocumentThumbnails } from './ui/documentThumbnails'
 import { readClipboardContents, readClipboardImageFile } from './ui/clipboardImage'
 import { ClipboardIcon, PlusIcon, SettingsIcon } from './ui/icons'
 import { CommandPalette } from './ui/CommandPalette'
@@ -36,9 +35,8 @@ type HomeProps = {
   onSelectTheme: (preference: ThemePreference) => void
   onOpen: (doc: LibraryDoc) => void
   onOpenRecent: (entry: RecentDocument) => void
-  onImport: (event: ChangeEvent<HTMLInputElement>) => void
-  onImportFile: (file: File) => void | Promise<void>
-  onImportFromClipboard: (content: string) => void
+  onImportFile: (file: File) => void
+  onImportFromClipboard: (content: string) => Promise<void>
 }
 
 function ThemeMenu({
@@ -102,7 +100,6 @@ function Home({
   onSelectTheme,
   onOpen,
   onOpenRecent,
-  onImport,
   onImportFile,
   onImportFromClipboard,
 }: HomeProps) {
@@ -115,6 +112,12 @@ function Home({
     [recentDocs, docs],
   )
 
+  const thumbnails = useMemo(
+    () => loadDocumentThumbnails(),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a visit changes both
+    [recentDocs],
+  )
+
   const paletteGroups = [
     libraryPaletteGroup(onOpen),
     themePaletteGroup(themePreference, onSelectTheme),
@@ -123,11 +126,7 @@ function Home({
   const openClipboardImage = useCallback(
     (file: File) => {
       setAwaitingPaste(false)
-      void Promise.resolve(onImportFile(file)).catch((error: unknown) => {
-        setClipboardError(
-          error instanceof Error ? error.message : 'Could not open pasted image.',
-        )
-      })
+      onImportFile(file)
     },
     [onImportFile],
   )
@@ -135,13 +134,11 @@ function Home({
   const openClipboardText = useCallback(
     (content: string) => {
       setAwaitingPaste(false)
-      try {
-        onImportFromClipboard(content)
-      } catch (error) {
+      onImportFromClipboard(content).catch((error: unknown) => {
         setClipboardError(
           error instanceof Error ? error.message : 'Could not open pasted content.',
         )
-      }
+      })
     },
     [onImportFromClipboard],
   )
@@ -253,13 +250,24 @@ function Home({
                 setImportDragOver(false)
                 const file = event.dataTransfer.files?.[0]
                 if (file) {
-                  void onImportFile(file)
+                  onImportFile(file)
                 }
               }}
             >
               <PlusIcon size={16} strokeWidth={2} />
               <span>{importDragOver ? 'Drop to open' : 'Import'}</span>
-              <input type="file" accept={importAcceptString()} onChange={onImport} />
+              <input
+                type="file"
+                accept={importAcceptString()}
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  // Cleared first, so the same file can be picked again.
+                  event.target.value = ''
+                  if (file) {
+                    onImportFile(file)
+                  }
+                }}
+              />
             </label>
 
             <button
@@ -319,7 +327,7 @@ function Home({
                 <DocumentFormatPreview
                   format={format}
                   title={title}
-                  thumbnail={loadDocumentThumbnail(docKey)}
+                  thumbnail={thumbnails[docKey] ?? null}
                   badge={
                     resumeLabel ? (
                       <span className="doc-card-badge">{resumeLabel}</span>

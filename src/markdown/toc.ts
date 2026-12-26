@@ -12,9 +12,17 @@ export type TocEntry = {
   level: number
   chapterId: string
   sectionId: string
+  /** 1-based source line of the heading, and of the first line after it. */
+  line: number
+  bodyLine: number
 }
 
-type MdastNode = { type: string; value?: string; children?: MdastNode[] }
+type MdastNode = {
+  type: string
+  value?: string
+  children?: MdastNode[]
+  position?: { start: { line: number }; end: { line: number } }
+}
 
 function mdastText(node: MdastNode): string {
   if (typeof node.value === 'string') {
@@ -71,6 +79,8 @@ export function extractToc(markdown: string): TocEntry[] {
       level: node.depth,
       chapterId: currentChapterId || id,
       sectionId: currentSectionId || id,
+      line: node.position?.start.line ?? 1,
+      bodyLine: (node.position?.end.line ?? 1) + 1,
     })
   })
 

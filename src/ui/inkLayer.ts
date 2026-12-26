@@ -82,6 +82,13 @@ function layerContext(layer: InkLayer, size: ViewportCanvasSize) {
 }
 
 export function resizeInkLayer(layer: InkLayer, size: ViewportCanvasSize) {
+  if (layer.coordinateSpace === 'sheet') {
+    // Drawn straight to the screen; a canvas per page would only take memory.
+    layer.backingCanvas.width = 1
+    layer.backingCanvas.height = 1
+    return
+  }
+
   const pixelWidth = Math.max(1, Math.floor(size.cssWidth * size.devicePixelRatio))
   const pixelHeight = Math.max(1, Math.floor(size.cssHeight * size.devicePixelRatio))
 

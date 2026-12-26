@@ -51,17 +51,11 @@ function Get-LauncherMimeType {
   return 'application/octet-stream'
 }
 
-function Test-TextLauncherFile {
-  param([string]$Path)
-  $extension = Get-LauncherExtension $Path
-  return $extension -in '.md', '.markdown', '.csv'
-}
-
 function ConvertTo-JavaScriptString {
   param([string]$Value)
   return (
     '"' +
-    ($Value -replace '\\', '\\\\' -replace '"', '\"' -replace "`r", '' -replace "`n", '\n') +
+    ($Value -replace '\\', '\\' -replace '"', '\"' -replace "`r", '' -replace "`n", '\n') +
     '"'
   )
 }
@@ -76,88 +70,109 @@ function Get-FreeTcpPort {
   }
 }
 
-function Start-LocalFileServer {
+# Files waiting to be fetched by the viewer, by request path.
+$Script:ServedFiles = @{}
+$Script:Listener = $null
+$Script:ListenerPort = 0
+
+function Add-ServedFile {
   param(
     [string]$FilePath,
     [string]$MimeType,
     [string]$FileName
   )
 
-  $port = Get-FreeTcpPort
-  $serverMinutes = $Script:LocalServerMinutes
+  if (-not $Script:Listener) {
+    $Script:ListenerPort = Get-FreeTcpPort
+    $Script:Listener = New-Object System.Net.HttpListener
+    [void]$Script:Listener.Prefixes.Add("http://127.0.0.1:$($Script:ListenerPort)/")
+    $Script:Listener.Start()
+  }
 
-  $null = Start-Job -Name "QuietReaderFileServer-$port" -ScriptBlock {
-    param($FilePath, $MimeType, $Port, $ServerMinutes)
+  # The random part keeps other pages from finding the file by trying ports.
+  $token = [guid]::NewGuid().ToString('N')
+  $Script:ServedFiles["/$token"] = @{ Path = $FilePath; MimeType = $MimeType; Fetched = $false }
+  return "http://127.0.0.1:$($Script:ListenerPort)/$token/$([uri]::EscapeDataString($FileName))"
+}
 
-    $listener = New-Object System.Net.HttpListener
-    [void]$listener.Prefixes.Add("http://127.0.0.1:$Port/")
-    $listener.Start()
+function Send-ServedFile {
+  param([System.Net.HttpListenerContext]$Context)
 
-    $deadline = (Get-Date).AddMinutes($ServerMinutes)
-    $fileBytes = [IO.File]::ReadAllBytes($FilePath)
+  $response = $Context.Response
+  try {
+    $response.Headers.Add('Access-Control-Allow-Origin', $Script:ViewerOrigin)
+    $response.Headers.Add('Access-Control-Allow-Private-Network', 'true')
+    $response.Headers.Add('Access-Control-Allow-Methods', 'GET, OPTIONS')
+    $response.Headers.Add('Access-Control-Allow-Headers', '*')
 
-    while ($listener.IsListening -and (Get-Date) -lt $deadline) {
-      $context = $listener.GetContext()
-      try {
-        $response = $context.Response
-        $response.Headers.Add('Access-Control-Allow-Origin', '*')
-        $response.Headers.Add('Access-Control-Allow-Private-Network', 'true')
-        $response.Headers.Add('Access-Control-Allow-Methods', 'GET, OPTIONS')
-        $response.Headers.Add('Access-Control-Allow-Headers', '*')
+    $token = '/' + $Context.Request.Url.AbsolutePath.Split('/')[1]
+    $file = $Script:ServedFiles[$token]
+    if ($Context.Request.HttpMethod -eq 'OPTIONS') {
+      $response.StatusCode = 204
+    } elseif (-not $file) {
+      $response.StatusCode = 404
+    } else {
+      $bytes = [IO.File]::ReadAllBytes($file.Path)
+      $response.StatusCode = 200
+      $response.ContentType = $file.MimeType
+      $response.ContentLength64 = $bytes.Length
+      $response.OutputStream.Write($bytes, 0, $bytes.Length)
+      $file.Fetched = $true
+    }
+  } catch {
+    Write-LauncherLog "Could not serve a file: $($_.Exception.Message)"
+  } finally {
+    try { $response.Close() } catch { }
+  }
+}
 
-        if ($context.Request.HttpMethod -eq 'OPTIONS') {
-          $response.StatusCode = 204
-          $response.Close()
-          continue
+# Answers the viewer until it has every file and a refresh has had its chance,
+# or until the time limit. The script has to stay alive for this: a background
+# job would end with it, before the browser has asked for anything.
+function Wait-ServedFiles {
+  if (-not $Script:Listener) {
+    return
+  }
+
+  $deadline = (Get-Date).AddMinutes($Script:LocalServerMinutes)
+  try {
+    while ((Get-Date) -lt $deadline) {
+      $pending = $Script:Listener.GetContextAsync()
+      while (-not $pending.Wait(500)) {
+        if ((Get-Date) -ge $deadline) {
+          return
         }
+      }
 
-        $response.StatusCode = 200
-        $response.ContentType = $MimeType
-        $response.ContentLength64 = $fileBytes.Length
-        $response.OutputStream.Write($fileBytes, 0, $fileBytes.Length)
-        $response.Close()
-      } catch {
-        try {
-          $context.Response.Close()
-        } catch {
-          # ignore close errors
+      Send-ServedFile -Context $pending.Result
+      if (-not ($Script:ServedFiles.Values | Where-Object { -not $_.Fetched })) {
+        $soon = (Get-Date).AddSeconds($Script:LocalServerLingerSeconds)
+        if ($soon -lt $deadline) {
+          $deadline = $soon
         }
       }
     }
-
-    $listener.Stop()
-  } -ArgumentList $FilePath, $MimeType, $port, $serverMinutes
-
-  Start-Sleep -Milliseconds 300
-
-  return "http://127.0.0.1:$port/$([uri]::EscapeDataString($FileName))"
+  } finally {
+    $Script:Listener.Close()
+    Write-LauncherLog 'Local file server stopped.'
+  }
 }
 
-function New-DataUrl {
+# Carries a small file in the URL fragment, which browsers never send to the
+# web server.
+function New-ViewerUrlFromFile {
   param(
     [string]$Path,
-    [string]$MimeType
-  )
-
-  if (Test-TextLauncherFile $Path) {
-    $text = [IO.File]::ReadAllText($Path, [Text.UTF8Encoding]::new($false))
-    return "data:$MimeType;charset=utf-8,$([uri]::EscapeDataString($text))"
-  }
-
-  $bytes = [IO.File]::ReadAllBytes($Path)
-  $base64 = [Convert]::ToBase64String($bytes)
-  return "data:$MimeType;base64,$base64"
-}
-
-function New-ViewerUrlFromData {
-  param(
-    [string]$DataUrl,
+    [string]$MimeType,
     [string]$FileName
   )
 
-  $encodedSrc = [uri]::EscapeDataString($DataUrl)
-  $encodedName = [uri]::EscapeDataString($FileName)
-  return "$($Script:ViewerOrigin)/?src=$encodedSrc&name=$encodedName"
+  $payload = @{
+    name = $FileName
+    mime = $MimeType
+    base64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($Path))
+  } | ConvertTo-Json -Compress
+  return "$($Script:ViewerOrigin)/#import=$([uri]::EscapeDataString($payload))"
 }
 
 function New-ViewerUrlFromRemoteSrc {
@@ -228,22 +243,13 @@ function Open-DocumentInViewer {
   $mimeType = Get-LauncherMimeType $resolved
   $viewerUrl = $null
 
-  if ($fileInfo.Length -gt $Script:MaxDataUrlFileBytes) {
-    $localSrc = Start-LocalFileServer -FilePath $resolved -MimeType $mimeType -FileName $fileInfo.Name
+  if ($fileInfo.Length -gt $Script:MaxInlineFileBytes) {
+    $localSrc = Add-ServedFile -FilePath $resolved -MimeType $mimeType -FileName $fileInfo.Name
     $viewerUrl = New-ViewerUrlFromRemoteSrc -Src $localSrc -FileName $fileInfo.Name
-    Write-LauncherLog "Using local file server for $($fileInfo.Name) ($($fileInfo.Length) bytes)"
-    Write-LauncherLog "Local source: $localSrc"
+    Write-LauncherLog "Serving $($fileInfo.Name) from this computer ($($fileInfo.Length) bytes)"
   } else {
-    try {
-      $dataUrl = New-DataUrl -Path $resolved -MimeType $mimeType
-      $viewerUrl = New-ViewerUrlFromData -DataUrl $dataUrl -FileName $fileInfo.Name
-      Write-LauncherLog "Using inline data URL for $($fileInfo.Name) ($($dataUrl.Length) chars)"
-    } catch {
-      Write-LauncherLog "Inline data URL failed; falling back to local file server. $($_.Exception.Message)"
-      $localSrc = Start-LocalFileServer -FilePath $resolved -MimeType $mimeType -FileName $fileInfo.Name
-      $viewerUrl = New-ViewerUrlFromRemoteSrc -Src $localSrc -FileName $fileInfo.Name
-      Write-LauncherLog "Local source: $localSrc"
-    }
+    $viewerUrl = New-ViewerUrlFromFile -Path $resolved -MimeType $mimeType -FileName $fileInfo.Name
+    Write-LauncherLog "Opening $($fileInfo.Name) inline ($($fileInfo.Length) bytes)"
   }
 
   Open-ViewerUrl -ViewerUrl $viewerUrl -FileName $fileInfo.Name
@@ -263,6 +269,8 @@ try {
     }
     Open-DocumentInViewer -Path $path.Trim('"')
   }
+
+  Wait-ServedFiles
 } catch {
   Write-LauncherError $_.Exception.Message
   exit 1

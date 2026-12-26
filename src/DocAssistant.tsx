@@ -14,7 +14,7 @@ import {
   type ClaudeConfig,
 } from './assistantConfig'
 import { AssistantMarkdown } from './AssistantMarkdown'
-import { checkClaudeConnection, claudeErrorMessage, streamClaudeChat } from './claude'
+import { claudeErrorMessage, listClaudeModels, streamClaudeChat } from './claude'
 import { ContextMeter } from './ContextMeter'
 import {
   CLAUDE_MAX_CONTEXT_CHARS,
@@ -23,7 +23,8 @@ import {
   messageChars,
 } from './contextBudget'
 import {
-  buildFullDocumentSystemPrompt,
+  buildQuestion,
+  buildSystemPrompt,
   getDocumentContextInfo,
 } from './documentChunks'
 import { type SectionRef } from './headings'
@@ -53,54 +54,7 @@ type AssistantMessage = {
   role: 'user' | 'assistant'
   content: string
   relatedSections?: SectionRef[]
-}
-
-type SessionContext = {
-  docKey: string
-  mode: 'full'
-  systemPrompt: string
-}
-
-function mergeSectionRefs(...lists: SectionRef[][]) {
-  const seen = new Set<string>()
-  const merged: SectionRef[] = []
-
-  for (const list of lists) {
-    for (const section of list) {
-      if (seen.has(section.id)) {
-        continue
-      }
-      seen.add(section.id)
-      merged.push(section)
-    }
-  }
-
-  return merged
-}
-
-function isHaikuModelId(modelId: string) {
-  return /haiku/i.test(modelId)
-}
-
-function resolveClaudeModel(current: string, available: string[]) {
-  const haikuDefault = CLAUDE_MODELS[0].id
-  if (available.length === 0) {
-    return haikuDefault
-  }
-  if (available.includes(current)) {
-    return current
-  }
-  for (const known of CLAUDE_MODELS) {
-    if (available.includes(known.id)) {
-      return known.id
-    }
-  }
-  const haikuFromAccount = available.find((modelId) => isHaikuModelId(modelId))
-  if (haikuFromAccount) {
-    return haikuFromAccount
-  }
-
-  return available.includes(haikuDefault) ? haikuDefault : available[0]
+  truncated?: boolean
 }
 
 function DocAssistant({
@@ -118,7 +72,6 @@ function DocAssistant({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [settings, setSettings] = useState<AssistantSettings>(() => loadAssistantSettings())
-  const [claudeModels, setClaudeModels] = useState<string[]>([])
   const [connectionState, setConnectionState] = useState<
     'idle' | 'checking' | 'ok' | 'error'
   >('idle')
@@ -126,8 +79,12 @@ function DocAssistant({
 
   const contextMaxChars = CLAUDE_MAX_CONTEXT_CHARS
 
-  const docKey = `${fileName}:${markdown.length}`
   const contextInfo = useMemo(() => getDocumentContextInfo(markdown), [markdown])
+  // Only built while the panel is open: for a book it is a lot of text.
+  const systemPrompt = useMemo(
+    () => (open ? buildSystemPrompt(fileName, markdown, formatSectionLinkGuide(sections)) : ''),
+    [open, fileName, markdown, sections],
+  )
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null)
 
@@ -148,17 +105,10 @@ function DocAssistant({
   const messagesRef = useRef<HTMLDivElement | null>(null)
   const panelRef = useRef<HTMLElement | null>(null)
   const abortRef = useRef<AbortController | null>(null)
-  const sessionRef = useRef<SessionContext | null>(null)
 
-  const activeClaudeModel = resolveClaudeModel(settings.claude.model, claudeModels)
   const assistantReady = connectionState === 'ok' && Boolean(settings.claude.apiKey.trim())
 
-  useEffect(() => {
-    setMessages([])
-    setError('')
-    setInput('')
-    sessionRef.current = null
-  }, [markdown, fileName])
+  useEffect(() => () => abortRef.current?.abort(), [])
 
   useEffect(() => {
     if (!open) {
@@ -241,82 +191,49 @@ function DocAssistant({
     persistSettings({ ...settings, claude })
   }
 
-  const testConnection = useCallback(async () => {
-    setConnectionState('checking')
+  const testConnection = useCallback(async (claude: ClaudeConfig) => {
     setError('')
+    if (!claude.apiKey.trim()) {
+      setConnectionState('idle')
+      return
+    }
 
+    setConnectionState('checking')
     try {
-      const result = await checkClaudeConnection(settings.claude)
-      const supportedModels = result.models.filter((id) => isHaikuModelId(id))
-      if (supportedModels.length === 0) {
-        setConnectionState('error')
-        setClaudeModels([])
-        setError(
-          'No Haiku model is exposed for this API key/account. Check Anthropic Console model access for Haiku.',
+      const available = await listClaudeModels(claude)
+      if (!available.includes(claude.model)) {
+        throw new Error(
+          'The chosen model is not available for this API key. Pick another in connection settings.',
         )
-        return
-      }
-      setClaudeModels(supportedModels)
-      const resolved = resolveClaudeModel(settings.claude.model, supportedModels)
-      if (resolved !== settings.claude.model) {
-        const next = { ...settings, claude: { ...settings.claude, model: resolved } }
-        persistSettings(next)
       }
       setConnectionState('ok')
     } catch (connectionError) {
       setConnectionState('error')
       setError(claudeErrorMessage(connectionError))
     }
-  }, [settings])
+  }, [])
 
+  // On opening, and when a setting has been changed: not on every keystroke
+  // in the key field.
+  const settingsRef = useRef(settings)
+  settingsRef.current = settings
   useEffect(() => {
-    if (!open) {
-      return
+    if (open) {
+      void testConnection(settingsRef.current.claude)
     }
-    void testConnection()
   }, [open, testConnection])
-
-  // Claude's context window is large enough to always send the whole
-  // document, cached for the session once built.
-  const resolveSystemPrompt = () => {
-    const existing = sessionRef.current
-    if (existing && existing.docKey === docKey) {
-      return {
-        systemPrompt: existing.systemPrompt,
-        relatedSections: [] as SectionRef[],
-      }
-    }
-
-    const linkGuide = formatSectionLinkGuide(sections)
-    const systemPrompt = buildFullDocumentSystemPrompt(fileName, markdown, linkGuide)
-    sessionRef.current = { docKey, mode: 'full', systemPrompt }
-    return { systemPrompt, relatedSections: [] as SectionRef[] }
-  }
-
-  const estimateSystemPromptChars = useCallback(() => {
-    const session = sessionRef.current
-    if (session && session.docKey === docKey) {
-      return session.systemPrompt.length
-    }
-
-    return buildFullDocumentSystemPrompt(
-      fileName,
-      markdown,
-      formatSectionLinkGuide(sections),
-    ).length
-  }, [docKey, fileName, markdown, sections])
 
   const contextUsage = useMemo(() => {
     const history = messages.filter((message) => message.content.trim())
     return computeContextUsage(
       {
-        systemChars: estimateSystemPromptChars(),
+        systemChars: systemPrompt.length,
         history,
         draftQuestion: input,
       },
       contextMaxChars,
     )
-  }, [contextMaxChars, estimateSystemPromptChars, input, messages])
+  }, [contextMaxChars, systemPrompt, input, messages])
 
   const appendAssistantToken = (assistantText: string) => {
     setMessages((current) => {
@@ -343,19 +260,15 @@ function DocAssistant({
       return
     }
 
-    const resolved = resolveClaudeModel(settings.claude.model, claudeModels)
-    const activeClaude = { ...settings.claude, model: resolved }
-    if (resolved !== settings.claude.model) {
-      persistSettings({ ...settings, claude: activeClaude })
-    }
-
-    const { systemPrompt, relatedSections: contextSections } = resolveSystemPrompt()
+    const previousQuestion = messages.findLast((message) => message.role === 'user')?.content
+    const sentQuestion = buildQuestion(markdown, question, previousQuestion)
 
     const requestUsage = computeContextUsage(
       {
         systemChars: systemPrompt.length,
-        history: messages.filter((message) => message.content.trim()),
-        draftQuestion: question,
+        // Older messages make way when space runs out.
+        history: [],
+        draftQuestion: sentQuestion,
       },
       contextMaxChars,
     )
@@ -379,10 +292,10 @@ function DocAssistant({
     let assistantText = ''
     setMessages((current) => [
       ...current,
-      { role: 'assistant', content: '', relatedSections: contextSections },
+      { role: 'assistant', content: '' },
     ])
 
-    const reservedChars = messageChars(systemPrompt) + messageChars(question)
+    const reservedChars = messageChars(systemPrompt) + messageChars(sentQuestion)
     const { messages: priorMessages } = fitChatHistoryToBudget(
       messages.filter((message) => message.content.trim()),
       reservedChars,
@@ -395,10 +308,10 @@ function DocAssistant({
     }))
 
     try {
-      await streamClaudeChat(
-        activeClaude,
+      const { truncated } = await streamClaudeChat(
+        settings.claude,
         systemPrompt,
-        [...chatHistory, { role: 'user', content: question }],
+        [...chatHistory, { role: 'user', content: sentQuestion }],
         {
           signal: controller.signal,
           onToken: (token) => {
@@ -408,10 +321,10 @@ function DocAssistant({
         },
       )
 
-      const relatedSections = mergeSectionRefs(
-        extractReferencedSections(assistantText, sections),
-        contextSections,
-      ).slice(0, MAX_ASSISTANT_FOOTER_SECTIONS)
+      const relatedSections = extractReferencedSections(assistantText, sections).slice(
+        0,
+        MAX_ASSISTANT_FOOTER_SECTIONS,
+      )
 
       setMessages((current) => {
         const next = [...current]
@@ -420,6 +333,7 @@ function DocAssistant({
           next[next.length - 1] = {
             ...last,
             relatedSections,
+            truncated,
           }
         }
         return next
@@ -437,8 +351,10 @@ function DocAssistant({
       })
       setError(claudeErrorMessage(sendError))
     } finally {
-      setLoading(false)
-      abortRef.current = null
+      if (abortRef.current === controller) {
+        setLoading(false)
+        abortRef.current = null
+      }
     }
   }
 
@@ -455,7 +371,7 @@ function DocAssistant({
     connectionState === 'checking'
       ? 'Checking connection…'
       : connectionState === 'ok'
-        ? `Connected · ${activeClaudeModel}`
+        ? 'Connected'
         : connectionState === 'error'
           ? 'Not connected'
           : 'Connection not checked'
@@ -543,6 +459,7 @@ function DocAssistant({
               onChange={(event) =>
                 updateClaude({ ...settings.claude, apiKey: event.target.value })
               }
+              onBlur={() => void testConnection(settings.claude)}
               placeholder="sk-ant-…"
               autoComplete="off"
             />
@@ -550,23 +467,21 @@ function DocAssistant({
           <label className="assistant-field">
             <span>Model</span>
             <select
-              value={activeClaudeModel}
-              onChange={(event) =>
-                updateClaude({ ...settings.claude, model: event.target.value })
-              }
+              value={settings.claude.model}
+              onChange={(event) => {
+                const claude = { ...settings.claude, model: event.target.value }
+                updateClaude(claude)
+                void testConnection(claude)
+              }}
             >
-              {(claudeModels.length > 0
-                ? claudeModels
-                : CLAUDE_MODELS.map((model) => model.id)
-              ).map((modelId) => (
-                <option key={modelId} value={modelId}>
-                  {CLAUDE_MODELS.find((entry) => entry.id === modelId)?.label ??
-                    (isHaikuModelId(modelId) ? `Claude Haiku (${modelId})` : modelId)}
+              {CLAUDE_MODELS.map((model) => (
+                <option key={model.id} value={model.id}>
+                  {model.label}
                 </option>
               ))}
             </select>
           </label>
-          <button type="button" className="assistant-test" onClick={testConnection}>
+          <button type="button" className="assistant-test" onClick={() => void testConnection(settings.claude)}>
             Test connection
           </button>
           <p className="assistant-hint">
@@ -574,8 +489,8 @@ function DocAssistant({
             <a href="https://console.anthropic.com/" target="_blank" rel="noopener noreferrer">
               console.anthropic.com
             </a>
-            . Stored locally in your browser. Use <code>npm run dev</code> or{' '}
-            <code>npm run preview</code> so requests go through the built-in proxy.
+            . It is kept in this browser. Your questions and the document&apos;s text go
+            straight to Anthropic and are billed to that key.
           </p>
 
           <div className="assistant-context-info">
@@ -610,24 +525,16 @@ function DocAssistant({
                 </span>
               </li>
               <li>
-                <strong>Run the app locally</strong>
-                <span>
-                  Claude requests use a dev proxy to avoid browser CORS blocks. Start with:
-                </span>
-                <code>npm run dev</code>
-              </li>
-              <li>
                 <strong>Add your key</strong>
                 <span>
-                  Click the connection icon, paste your API key, pick a model, then click Test
-                  connection.
+                  Click the connection icon, paste your API key and pick a model.
                 </span>
               </li>
             </ol>
             {connectionState === 'error' && error ? (
               <p className="assistant-error">{error}</p>
             ) : null}
-            <button type="button" className="assistant-test" onClick={testConnection}>
+            <button type="button" className="assistant-test" onClick={() => void testConnection(settings.claude)}>
               Test connection
             </button>
           </div>
@@ -679,6 +586,12 @@ function DocAssistant({
               ) : (
                 message.content
               )}
+
+              {message.truncated ? (
+                <p className="assistant-empty">
+                  The answer reached its length limit. Ask Claude to continue.
+                </p>
+              ) : null}
 
               {message.role === 'assistant' &&
               message.relatedSections &&
@@ -732,8 +645,7 @@ function DocAssistant({
             disabled={
               loading ||
               !input.trim() ||
-              !assistantReady ||
-              contextUsage.isOverBudget
+              !assistantReady
             }
           >
             {loading ? 'Thinking…' : 'Send'}

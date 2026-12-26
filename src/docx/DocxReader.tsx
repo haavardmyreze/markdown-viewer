@@ -21,6 +21,22 @@ import { applyFindHighlights, type FindHighlights } from '../markdown/findHighli
 import DocAssistant from '../DocAssistant'
 import type { LibraryDoc } from '../library'
 
+/** Links open beside the document, and only ordinary ones open at all. */
+function secureLinks(container: HTMLElement) {
+  for (const link of container.querySelectorAll('a[href]')) {
+    const href = link.getAttribute('href') ?? ''
+    if (href.startsWith('#')) {
+      continue
+    }
+    if (/^(https?|mailto|tel):/i.test(href)) {
+      link.setAttribute('target', '_blank')
+      link.setAttribute('rel', 'noopener noreferrer')
+    } else {
+      link.removeAttribute('href')
+    }
+  }
+}
+
 // Word's default bullet-list style renders its marker with font-family:
 // Symbol and a content string starting with U+F0B7 — a legacy Windows-only
 // font's private-use codepoint for a round bullet. Off Windows that font
@@ -32,8 +48,9 @@ const SYMBOL_BULLET_CONTENT_PATTERN = /content:\s*"[^"]*"(?=[^}]*font-family:\s*
 function fixSymbolFontBullets(container: HTMLElement) {
   for (const style of container.querySelectorAll('style')) {
     const text = style.textContent
-    if (text && SYMBOL_BULLET_CONTENT_PATTERN.test(text)) {
-      style.textContent = text.replace(SYMBOL_BULLET_CONTENT_PATTERN, 'content: "•"')
+    const fixed = text?.replace(SYMBOL_BULLET_CONTENT_PATTERN, 'content: "•"')
+    if (fixed && fixed !== text) {
+      style.textContent = fixed
     }
   }
 }
@@ -69,7 +86,8 @@ export default function DocxReader({
   const [ready, setReady] = useState(false)
   const [plainText, setPlainText] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
-  const [findCount, setFindCount] = useState(0)
+  const [findMarks, setFindMarks] = useState<HTMLElement[]>([])
+  const findCount = findMarks.length
   const [findIndex, setFindIndex] = useState(0)
   const [assistantPrefill, setAssistantPrefill] = useState<{
     text: string
@@ -95,7 +113,13 @@ export default function DocxReader({
 
     const load = async () => {
       try {
-        await renderAsync(docxData, container, undefined, { inWrapper: true })
+        await renderAsync(docxData, container, undefined, {
+          inWrapper: true,
+          // Embedded HTML would run its scripts with this page's rights.
+          renderAltChunks: false,
+          useBase64URL: false,
+        })
+        secureLinks(container)
         // Fix bullets unconditionally, even if this effect run is stale
         // (React StrictMode double-invokes it in dev): renderAsync can't be
         // cancelled, so a stale run's DOM mutations can still land after a
@@ -131,7 +155,7 @@ export default function DocxReader({
   useEffect(() => {
     if (!searchOpen || !trimmedSearchQuery || !ready) {
       findMarksRef.current = []
-      setFindCount(0)
+      setFindMarks([])
       setFindIndex(0)
       return
     }
@@ -145,7 +169,7 @@ export default function DocxReader({
     const timer = window.setTimeout(() => {
       controller = applyFindHighlights(scope, trimmedSearchQuery)
       findMarksRef.current = controller.marks
-      setFindCount(controller.marks.length)
+      setFindMarks(controller.marks)
       setFindIndex(0)
     }, 220)
 
@@ -167,7 +191,7 @@ export default function DocxReader({
       mark.classList.toggle('find-current', index === findIndex)
     })
     marks[findIndex]?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  }, [findIndex, findCount])
+  }, [findIndex, findMarks])
 
   const stepFind = useCallback((direction: 1 | -1) => {
     setFindIndex((current) => {
@@ -183,7 +207,7 @@ export default function DocxReader({
   // exists for a docx, so "search" here just means "find in this document".
   const searchResults = useMemo(
     () =>
-      findMarksRef.current.map((mark, index) => ({
+      findMarks.map((mark, index) => ({
         id: `match-${index}`,
         text:
           mark
@@ -193,7 +217,7 @@ export default function DocxReader({
           mark.textContent ??
           '',
       })),
-    [findCount],
+    [findMarks],
   )
 
   const focusSearchInput = useCallback(() => {

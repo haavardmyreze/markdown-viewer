@@ -88,9 +88,23 @@ function decodeTiffImage(data: ArrayBuffer) {
   }
 }
 
+type HdrPixels = ReturnType<typeof readHdr> | ReturnType<typeof readExrBroad>
+
+/** Kept while the file is open, so a change of exposure only redoes the tone mapping. */
+const hdrPixels = new WeakMap<ArrayBuffer, HdrPixels>()
+
+function readHdrPixels(data: ArrayBuffer, kind: 'exr' | 'hdr') {
+  let pixels = hdrPixels.get(data)
+  if (!pixels) {
+    const bytes = new Uint8Array(data)
+    pixels = kind === 'exr' ? readExrBroad(bytes) : readHdr(bytes)
+    hdrPixels.set(data, pixels)
+  }
+  return pixels
+}
+
 function decodeHdrImage(data: ArrayBuffer, kind: 'exr' | 'hdr', hdrOptions: HdrDisplayOptions) {
-  const bytes = new Uint8Array(data)
-  const hdrImage = kind === 'exr' ? readExrBroad(bytes) : readHdr(bytes)
+  const hdrImage = readHdrPixels(data, kind)
   const rgb = applyToneMapping(hdrImage.data, hdrImage.width, hdrImage.height, {
     exposure: hdrOptions.exposure,
     toneMapping: hdrOptions.toneMapping,

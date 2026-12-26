@@ -61,6 +61,18 @@ type CodeReaderProps = {
   onOpenLibrary: (doc: LibraryDoc) => void
 }
 
+const COMMENT_SOURCE = { format: 'code' as const }
+
+/** Line elements by number. Looking each one up by selector scans the file. */
+function codeLineElements(root: HTMLElement) {
+  return new Map(
+    Array.from(root.querySelectorAll<HTMLElement>('.code-line[data-line]'), (element) => [
+      Number(element.dataset.line),
+      element,
+    ]),
+  )
+}
+
 export default function CodeReader({
   fileName,
   docKey,
@@ -129,11 +141,6 @@ export default function CodeReader({
 
   const lines = useMemo(() => displayContent.split('\n'), [displayContent])
 
-  const commentSource = useMemo(
-    () => ({ format: 'code' as const, lines }),
-    [lines],
-  )
-
   const {
     comments,
     activeCommentId,
@@ -141,13 +148,15 @@ export default function CodeReader({
     addComment,
     updateComment,
     deleteComment,
-  } = useDocumentComments(docKey, commentSource)
+  } = useDocumentComments(docKey, COMMENT_SOURCE)
 
   const trimmedSearchQuery = searchQuery.trim()
   const searchResults = useMemo(
     () => searchCode(displayContent, searchQuery),
     [displayContent, searchQuery],
   )
+
+  const openComments = useCallback(() => openPanel('comments'), [openPanel])
 
   const focusSearchInput = useCallback(() => {
     window.requestAnimationFrame(() => {
@@ -224,8 +233,9 @@ export default function CodeReader({
       element.removeAttribute('data-comment-id')
     })
 
+    const lineElements = codeLineElements(root)
     for (const [line, highlight] of getCodeLineHighlights(comments, activeCommentId)) {
-      const element = root.querySelector<HTMLElement>(`.code-line[data-line="${line}"]`)
+      const element = lineElements.get(line)
       if (!element) {
         continue
       }
@@ -252,16 +262,13 @@ export default function CodeReader({
       return
     }
 
+    const lineElements = codeLineElements(root)
     for (const result of searchResults) {
-      const element = root.querySelector<HTMLElement>(`.code-line[data-line="${result.line}"]`)
-      element?.classList.add('code-line-hit')
+      lineElements.get(result.line)?.classList.add('code-line-hit')
     }
 
     if (activeSearchLine !== null) {
-      const element = root.querySelector<HTMLElement>(
-        `.code-line[data-line="${activeSearchLine}"]`,
-      )
-      element?.classList.add('code-line-active')
+      lineElements.get(activeSearchLine)?.classList.add('code-line-active')
     }
   }, [codeView.html, searchOpen, trimmedSearchQuery, searchResults, activeSearchLine])
 
@@ -473,6 +480,7 @@ export default function CodeReader({
 
       <DocComments
         open={commentsOpen}
+        onOpen={openComments}
         onClose={() => panels.close('comments')}
         docColRef={docColRef}
         markdown=""

@@ -30,8 +30,9 @@ function persistStore(store: ThumbStore) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(store))
 }
 
-export function loadDocumentThumbnail(docKey: string): string | null {
-  return loadStore()[docKey] ?? null
+/** Every stored preview, by document key. */
+export function loadDocumentThumbnails(): Record<string, string | undefined> {
+  return loadStore()
 }
 
 /** Downscale a rendered canvas and remember it for the library card. */

@@ -31,3 +31,8 @@ export function makeDocumentKey(
 
   return `import:${fileName}:${hashString(fingerprint)}`
 }
+
+/** Short name for a document in the address bar; gives nothing away. */
+export function documentRef(docKey: string) {
+  return hashString(docKey)
+}

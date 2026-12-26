@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
-import type { SectionRef } from '../headings'
-import { pageNumberFromSectionId } from './pdfDocument'
+import type { PdfSection } from './pdfDocument'
 
 // CSS width of a rail thumbnail; rendered at 2x so it stays crisp on HiDPI.
 export const TOC_THUMB_WIDTH = 58
@@ -27,8 +26,13 @@ async function renderPageThumbnail(pdf: PDFDocumentProxy, pageNumber: number) {
   context.fillStyle = '#ffffff'
   context.fillRect(0, 0, canvas.width, canvas.height)
 
-  await page.render({ canvas, canvasContext: context, viewport }).promise
-  return canvas.toDataURL('image/jpeg', 0.7)
+  await page.render({ canvas, viewport }).promise
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.7)
+  canvas.width = 0
+  canvas.height = 0
+  // Refused, harmlessly, while the same page is being drawn in the reader.
+  page.cleanup()
+  return dataUrl
 }
 
 /**
@@ -38,7 +42,7 @@ async function renderPageThumbnail(pdf: PDFDocumentProxy, pageNumber: number) {
  */
 export function usePdfSectionThumbnails(
   pdf: PDFDocumentProxy | null,
-  sections: SectionRef[],
+  sections: PdfSection[],
   enabled: boolean,
 ) {
   const [thumbnails, setThumbnails] = useState<Record<string, string>>({})
@@ -50,7 +54,7 @@ export function usePdfSectionThumbnails(
     () =>
       sections.map((section) => ({
         id: section.id,
-        pageNumber: pageNumberFromSectionId(section.id),
+        pageNumber: section.page,
       })),
     [sections],
   )

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { getCommentAnchorSortKey, isCsvCommentAnchor, normalizeCommentAnchor } from './documents/commentAnchorUtils'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { getCommentAnchorSortKey, normalizeCommentAnchor } from './documents/commentAnchorUtils'
 import { anchorQuoteInProjection } from './commentAnchors'
 import { getPlainTextProjection } from './markdown/plainText'
 
@@ -59,11 +59,10 @@ export type DocumentComment = {
   updatedAt: number
 }
 
-export type CommentPruneSource =
+/** What a reader's comments are anchored to. */
+export type CommentSource =
   | { format: 'markdown'; markdown: string }
-  | { format: 'pdf'; pageTexts: string[] }
-  | { format: 'csv'; rows: string[][] }
-  | { format: 'code'; lines: string[] }
+  | { format: 'pdf' | 'csv' | 'code' }
 
 const STORAGE_PREFIX = 'mdv-comments:'
 
@@ -121,78 +120,46 @@ export function loadDocumentComments(docKey: string): DocumentComment[] {
   }
 }
 
+const THUMBNAILS_KEY = 'qr-doc-thumbs-v1'
+
 export function saveDocumentComments(docKey: string, comments: DocumentComment[]) {
   if (!docKey) {
     return
   }
 
+  const write = () => localStorage.setItem(storageKey(docKey), JSON.stringify(comments))
   try {
-    localStorage.setItem(storageKey(docKey), JSON.stringify(comments))
+    write()
   } catch {
-    // ignore persistence errors (e.g. private mode)
+    try {
+      // Storage is most likely full. Card previews can be made again; what
+      // someone wrote cannot.
+      localStorage.removeItem(THUMBNAILS_KEY)
+      write()
+    } catch (error) {
+      console.error('Comments could not be saved.', error)
+    }
   }
 }
 
-export function pruneDocumentComments(
-  source: CommentPruneSource,
+/**
+ * The stored comments as this document should show them. Nothing is ever
+ * dropped from storage here: a quote that cannot be found right now (text
+ * still loading, passage edited) is a comment to keep, not to delete.
+ */
+export function commentsForSource(
+  source: CommentSource,
   comments: DocumentComment[],
 ): DocumentComment[] {
-  const kept = comments.filter((comment) => {
-    const anchor = normalizeCommentAnchor(comment.anchor)
+  const relevant = comments.filter(
+    (comment) => (comment.anchor.kind ?? 'markdown') === source.format,
+  )
 
-    if (anchor.kind === 'pdf') {
-      if (source.format !== 'pdf') {
-        return false
-      }
-
-      const pageText = source.pageTexts[anchor.page - 1] ?? ''
-      if (!pageText) {
-        return false
-      }
-
-      return pageText.includes(anchor.quote.trim())
-    }
-
-    if (isCsvCommentAnchor(anchor)) {
-      if (source.format !== 'csv') {
-        return false
-      }
-
-      const cellValue = source.rows[anchor.row]?.[anchor.col] ?? ''
-      if (!cellValue) {
-        return false
-      }
-
-      const quote = anchor.quote.trim()
-      return cellValue === quote || cellValue.includes(quote) || quote.includes(cellValue.trim())
-    }
-
-    if (anchor.kind === 'code') {
-      if (source.format !== 'code') {
-        return false
-      }
-
-      if (anchor.line < 0 || anchor.line >= source.lines.length) {
-        return false
-      }
-
-      const quote = anchor.quote.trim()
-      if (!quote) {
-        return true
-      }
-
-      const lineText = source.lines[anchor.line] ?? ''
-      return lineText.includes(quote) || quote.includes(lineText.trim())
-    }
-
-    return source.format === 'markdown'
-  })
-
-  if (source.format !== 'markdown') {
-    return kept
-  }
-
-  return reanchorMarkdownComments(source.markdown, kept).sort(
+  return (
+    source.format === 'markdown'
+      ? reanchorMarkdownComments(source.markdown, relevant)
+      : relevant
+  ).sort(
     (left, right) =>
       getCommentAnchorSortKey(left.anchor) - getCommentAnchorSortKey(right.anchor),
   )
@@ -257,65 +224,84 @@ function reanchorMarkdownComments(
   })
 }
 
-export function useDocumentComments(docKey: string, source: CommentPruneSource) {
-  const [comments, setComments] = useState<DocumentComment[]>(() =>
-    pruneDocumentComments(source, loadDocumentComments(docKey)),
-  )
+export function useDocumentComments(docKey: string, source: CommentSource) {
+  const [stored, setStored] = useState<DocumentComment[]>(() => loadDocumentComments(docKey))
   const [activeCommentId, setActiveCommentId] = useState('')
+  const comments = useMemo(() => commentsForSource(source, stored), [source, stored])
 
   useEffect(() => {
-    setComments(pruneDocumentComments(source, loadDocumentComments(docKey)))
+    setStored(loadDocumentComments(docKey))
     setActiveCommentId('')
-  }, [docKey, source])
 
-  useEffect(() => {
-    saveDocumentComments(docKey, comments)
-  }, [docKey, comments])
-
-  const addComment = useCallback((anchor: CommentAnchor, body: string) => {
-    const trimmedBody = body.trim()
-    if (!trimmedBody) {
-      return null
+    // The same document open in another tab.
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === storageKey(docKey)) {
+        setStored(loadDocumentComments(docKey))
+      }
     }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [docKey])
 
-    const now = Date.now()
-    const comment: DocumentComment = {
-      id: createCommentId(),
-      anchor: normalizeCommentAnchor(anchor),
-      body: trimmedBody,
-      createdAt: now,
-      updatedAt: now,
-    }
+  // Storage is written only in answer to the user, and always from what is
+  // stored now, so opening a document can never change its comments.
+  const change = useCallback(
+    (apply: (current: DocumentComment[]) => DocumentComment[]) => {
+      const next = apply(loadDocumentComments(docKey))
+      saveDocumentComments(docKey, next)
+      setStored(next)
+    },
+    [docKey],
+  )
 
-    setComments((current) =>
-      [...current, comment].sort(
-        (left, right) =>
-          getCommentAnchorSortKey(left.anchor) - getCommentAnchorSortKey(right.anchor),
-      ),
-    )
-    setActiveCommentId(comment.id)
-    return comment
-  }, [])
+  const addComment = useCallback(
+    (anchor: CommentAnchor, body: string) => {
+      const trimmedBody = body.trim()
+      if (!trimmedBody) {
+        return null
+      }
 
-  const updateComment = useCallback((id: string, body: string) => {
-    const trimmedBody = body.trim()
-    if (!trimmedBody) {
-      return
-    }
+      const now = Date.now()
+      const comment: DocumentComment = {
+        id: createCommentId(),
+        anchor: normalizeCommentAnchor(anchor),
+        body: trimmedBody,
+        createdAt: now,
+        updatedAt: now,
+      }
 
-    setComments((current) =>
-      current.map((comment) =>
-        comment.id === id
-          ? { ...comment, body: trimmedBody, updatedAt: Date.now() }
-          : comment,
-      ),
-    )
-  }, [])
+      change((current) => [...current, comment])
+      setActiveCommentId(comment.id)
+      return comment
+    },
+    [change],
+  )
 
-  const deleteComment = useCallback((id: string) => {
-    setComments((current) => current.filter((comment) => comment.id !== id))
-    setActiveCommentId((current) => (current === id ? '' : current))
-  }, [])
+  const updateComment = useCallback(
+    (id: string, body: string) => {
+      const trimmedBody = body.trim()
+      if (!trimmedBody) {
+        return
+      }
+
+      change((current) =>
+        current.map((comment) =>
+          comment.id === id
+            ? { ...comment, body: trimmedBody, updatedAt: Date.now() }
+            : comment,
+        ),
+      )
+    },
+    [change],
+  )
+
+  const deleteComment = useCallback(
+    (id: string) => {
+      change((current) => current.filter((comment) => comment.id !== id))
+      setActiveCommentId((current) => (current === id ? '' : current))
+    },
+    [change],
+  )
 
   return {
     comments,

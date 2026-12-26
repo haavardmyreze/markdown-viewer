@@ -1,11 +1,11 @@
 import type { ClaudeConfig } from './assistantConfig'
 
+// Called straight from the browser, which the API allows when asked to by
+// header. The key and the document go to Anthropic and nowhere else.
+const CLAUDE_API = 'https://api.anthropic.com/v1'
 const ANTHROPIC_VERSION = '2023-06-01'
-const DEFAULT_MAX_TOKENS = 1024
-
-/** Proxied in dev/preview to avoid browser CORS blocks on api.anthropic.com */
-export const CLAUDE_API_BASE = '/api/anthropic'
-const CLAUDE_DIRECT_API_BASE = 'https://api.anthropic.com'
+/** Includes the model's thinking, which comes out of the same allowance. */
+const MAX_TOKENS = 16_000
 
 export type ClaudeChatMessage = {
   role: 'user' | 'assistant'
@@ -17,81 +17,34 @@ type StreamHandlers = {
   signal?: AbortSignal
 }
 
-type SystemContentBlock = {
-  type: 'text'
-  text: string
-  cache_control?: { type: 'ephemeral' }
+export type ClaudeReply = {
+  /** The answer ran into the length limit. */
+  truncated: boolean
 }
 
-type ClaudeUsage = {
-  input_tokens?: number
-  output_tokens?: number
-  cache_creation_input_tokens?: number
-  cache_read_input_tokens?: number
-}
+export class ClaudeApiError extends Error {
+  readonly type: string
 
-function buildCachedSystemPrompt(systemPrompt: string): SystemContentBlock[] {
-  return [
-    {
-      type: 'text',
-      text: systemPrompt,
-      cache_control: { type: 'ephemeral' },
-    },
-  ]
-}
-
-function logClaudeCacheUsage(usage: ClaudeUsage) {
-  if (!import.meta.env.DEV) {
-    return
+  constructor(type: string, message: string) {
+    super(message)
+    this.name = 'ClaudeApiError'
+    this.type = type
   }
-
-  const { cache_read_input_tokens, cache_creation_input_tokens, input_tokens } = usage
-  if (!cache_read_input_tokens && !cache_creation_input_tokens) {
-    return
-  }
-
-  console.debug('[claude] prompt cache', {
-    input_tokens,
-    cache_read_input_tokens: cache_read_input_tokens ?? 0,
-    cache_creation_input_tokens: cache_creation_input_tokens ?? 0,
-  })
 }
 
-async function fetchClaudeWithFallback(
-  path: '/v1/messages' | '/v1/models',
-  options: RequestInit,
-) {
-  const proxyUrl = `${CLAUDE_API_BASE}${path}`
-  const response = await fetch(proxyUrl, options)
+type ErrorBody = { error?: { type?: string; message?: string } }
 
-  // Vercel static deployments can return NOT_FOUND for /api/anthropic.
-  // In that case, retry against Anthropic directly.
-  if (response.status === 404) {
-    const directUrl = `${CLAUDE_DIRECT_API_BASE}${path}`
-    return fetch(directUrl, options)
-  }
-
-  return response
-}
-
-function parseClaudeErrorBody(text: string, status: number) {
-  const trimmed = text.trim()
-  if (!trimmed) {
-    return `Claude API returned ${status}`
-  }
-
+async function responseError(response: Response) {
+  const text = await response.text().catch(() => '')
   try {
-    const data = JSON.parse(trimmed) as {
-      error?: { message?: string; type?: string }
-    }
-    if (data.error?.message) {
-      return data.error.message
+    const { error } = JSON.parse(text) as ErrorBody
+    if (error?.message) {
+      return new ClaudeApiError(error.type ?? '', error.message)
     }
   } catch {
     // not JSON
   }
-
-  return trimmed
+  return new ClaudeApiError('', `The Claude API returned an error (${response.status}).`)
 }
 
 export function claudeErrorMessage(error: unknown) {
@@ -100,63 +53,82 @@ export function claudeErrorMessage(error: unknown) {
   }
 
   if (error instanceof TypeError) {
-    return (
-      'Could not reach the Claude API. If you see a CORS error, run the app with ' +
-      '`npm run dev` or `npm run preview` so requests can go through the built-in proxy.'
-    )
+    return 'Could not reach the Claude API. Check your connection, and that nothing is blocking api.anthropic.com.'
   }
 
-  if (error instanceof Error) {
-    if (/invalid x-api-key|authentication/i.test(error.message)) {
-      return 'Invalid API key. Check your key at console.anthropic.com and try again.'
+  if (error instanceof ClaudeApiError) {
+    switch (error.type) {
+      case 'authentication_error':
+        return 'Invalid API key. Check your key at console.anthropic.com and try again.'
+      case 'not_found_error':
+        return 'That Claude model is not available for this API key. Pick another in connection settings.'
+      case 'rate_limit_error':
+        return 'Too many requests for this API key right now. Wait a moment and try again.'
+      case 'overloaded_error':
+        return 'Claude is overloaded right now. Try again in a moment.'
     }
-    if (/model:\s*claude-/i.test(error.message) || /invalid.*model|model.*not found/i.test(error.message)) {
-      return (
-        'That Claude model is unavailable for this API key. ' +
-        'Confirm this key has access to Claude 3.5 Haiku in Anthropic Console.'
-      )
-    }
-    if (/credit balance|billing/i.test(error.message)) {
-      return error.message
-    }
-    return error.message
   }
 
-  return 'Something went wrong talking to Claude.'
+  return error instanceof Error ? error.message : 'Something went wrong talking to Claude.'
 }
 
-export async function listClaudeModels(apiKey: string) {
-  const response = await fetchClaudeWithFallback('/v1/models', {
-    method: 'GET',
-    headers: {
-      'x-api-key': apiKey,
-      'anthropic-version': ANTHROPIC_VERSION,
-      'anthropic-dangerous-direct-browser-access': 'true',
-    },
-  })
-
-  if (!response.ok) {
-    const text = await response.text().catch(() => '')
-    throw new Error(parseClaudeErrorBody(text, response.status))
+function requestHeaders(apiKey: string) {
+  return {
+    'x-api-key': apiKey,
+    'anthropic-version': ANTHROPIC_VERSION,
+    'anthropic-dangerous-direct-browser-access': 'true',
   }
-
-  const data = (await response.json()) as {
-    data?: Array<{ id?: string }>
-  }
-
-  return (data.data ?? [])
-    .map((entry) => entry.id ?? '')
-    .filter(Boolean)
-    .sort()
 }
 
-export async function checkClaudeConnection(config: ClaudeConfig) {
+/** Ids of the models this key can use. Fails when the key is not valid. */
+export async function listClaudeModels(config: ClaudeConfig): Promise<string[]> {
   const apiKey = config.apiKey.trim()
   if (!apiKey) {
     throw new Error('Enter your Anthropic API key.')
   }
-  const models = await listClaudeModels(apiKey)
-  return { ok: true as const, models }
+
+  const response = await fetch(`${CLAUDE_API}/models?limit=1000`, {
+    headers: requestHeaders(apiKey),
+  })
+  if (!response.ok) {
+    throw await responseError(response)
+  }
+
+  const { data = [] } = (await response.json()) as { data?: { id?: string }[] }
+  return data.flatMap((model) => (model.id ? [model.id] : []))
+}
+
+type StreamEvent = ErrorBody & {
+  type?: string
+  delta?: { type?: string; text?: string; stop_reason?: string | null }
+}
+
+async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<StreamEvent> {
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) {
+        return
+      }
+
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() ?? ''
+
+      // Each event is one `data:` line, and its JSON repeats the event name.
+      for (const line of lines) {
+        if (line.startsWith('data:')) {
+          yield JSON.parse(line.slice(5)) as StreamEvent
+        }
+      }
+    }
+  } finally {
+    reader.cancel().catch(() => {})
+  }
 }
 
 export async function streamClaudeChat(
@@ -164,94 +136,52 @@ export async function streamClaudeChat(
   systemPrompt: string,
   messages: ClaudeChatMessage[],
   handlers: StreamHandlers,
-) {
+): Promise<ClaudeReply> {
   const apiKey = config.apiKey.trim()
   if (!apiKey) {
     throw new Error('Enter your Anthropic API key in connection settings.')
   }
 
-  const response = await fetchClaudeWithFallback('/v1/messages', {
+  const response = await fetch(`${CLAUDE_API}/messages`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': ANTHROPIC_VERSION,
-      'anthropic-dangerous-direct-browser-access': 'true',
-    },
+    headers: { ...requestHeaders(apiKey), 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model: config.model,
-      max_tokens: DEFAULT_MAX_TOKENS,
+      max_tokens: MAX_TOKENS,
       stream: true,
-      system: buildCachedSystemPrompt(systemPrompt),
+      // The document is in here; caching it makes follow-ups cheap and quick.
+      system: [{ type: 'text', text: systemPrompt, cache_control: { type: 'ephemeral' } }],
       messages,
     }),
     signal: handlers.signal,
   })
 
   if (!response.ok) {
-    const text = await response.text().catch(() => '')
-    throw new Error(parseClaudeErrorBody(text, response.status))
+    throw await responseError(response)
   }
-
   if (!response.body) {
-    throw new Error('Claude returned an empty response')
+    throw new Error('Claude returned an empty response.')
   }
 
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
-
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) {
-      break
+  let stopReason: string | null = null
+  for await (const event of readEvents(response.body)) {
+    if (event.type === 'error') {
+      throw new ClaudeApiError(event.error?.type ?? '', event.error?.message ?? 'Claude stopped with an error.')
     }
-
-    buffer += decoder.decode(value, { stream: true })
-    const chunks = buffer.split('\n\n')
-    buffer = chunks.pop() ?? ''
-
-    for (const chunk of chunks) {
-      const lines = chunk.split('\n')
-      let eventType = ''
-      let dataLine = ''
-
-      for (const line of lines) {
-        if (line.startsWith('event:')) {
-          eventType = line.slice(6).trim()
-        } else if (line.startsWith('data:')) {
-          dataLine = line.slice(5).trim()
-        }
-      }
-
-      if (!dataLine || dataLine === '[DONE]') {
-        continue
-      }
-
-      try {
-        const data = JSON.parse(dataLine) as {
-          type?: string
-          message?: { usage?: ClaudeUsage }
-          usage?: ClaudeUsage
-          delta?: { type?: string; text?: string }
-        }
-
-        if (eventType === 'message_start' || data.type === 'message_start') {
-          logClaudeCacheUsage(data.message?.usage ?? {})
-        } else if (eventType === 'message_delta' || data.type === 'message_delta') {
-          logClaudeCacheUsage(data.usage ?? {})
-        }
-
-        if (
-          (eventType === 'content_block_delta' || data.type === 'content_block_delta') &&
-          data.delta?.type === 'text_delta' &&
-          data.delta.text
-        ) {
-          handlers.onToken(data.delta.text)
-        }
-      } catch {
-        // ignore malformed SSE chunks
-      }
+    if (event.type === 'content_block_delta' && event.delta?.type === 'text_delta') {
+      handlers.onToken(event.delta.text ?? '')
+    }
+    if (event.type === 'message_delta') {
+      stopReason = event.delta?.stop_reason ?? stopReason
     }
   }
+
+  if (stopReason === null) {
+    throw new Error('The connection was lost before the answer was complete.')
+  }
+  if (stopReason === 'refusal') {
+    throw new Error('Claude declined to answer this question.')
+  }
+
+  return { truncated: stopReason === 'max_tokens' }
 }

@@ -27,6 +27,8 @@ type RailItem =
 
 type DocCommentsProps = {
   open: boolean
+  /** A commented passage was clicked while the comments were closed. */
+  onOpen: () => void
   onClose: () => void
   docColRef: RefObject<HTMLDivElement | null>
   markdown: string
@@ -49,7 +51,7 @@ type DocCommentsProps = {
 
 function commentHighlightSelector(commentId: string) {
   const id = CSS.escape(commentId)
-  return `mark.comment-highlight[data-comment-id="${id}"], [data-comment-id="${id}"].csv-comment-hit, [data-comment-id="${id}"].code-comment-hit`
+  return `mark.comment-highlight[data-comment-id="${id}"], [data-comment-id="${id}"].csv-comment-hit, [data-comment-id="${id}"].code-comment-hit, [data-comment-id="${id}"].pdf-comment-hit`
 }
 
 function getCommentHighlightElement(scope: HTMLElement, commentId: string) {
@@ -101,8 +103,13 @@ function formatCommentTime(timestamp: number) {
   }).format(new Date(timestamp))
 }
 
+/** Commented passages, as each reader marks them. */
+const COMMENT_TARGETS =
+  'mark.comment-highlight[data-comment-id], [data-comment-id].csv-comment-hit, [data-comment-id].code-comment-hit, [data-comment-id].pdf-comment-hit'
+
 function DocComments({
   open,
+  onOpen,
   onClose,
   docColRef,
   markdown,
@@ -313,7 +320,7 @@ function DocComments({
         return
       }
 
-      if (event.target.closest('mark.comment-highlight')) {
+      if (event.target.closest(COMMENT_TARGETS)) {
         return
       }
 
@@ -413,19 +420,13 @@ function DocComments({
   }, [externalDraft, open, setActiveCommentId])
 
   useEffect(() => {
-    if (!open) {
-      return
-    }
-
     const scope = docColRef.current
     if (!scope) {
       return
     }
 
     const onClick = (event: MouseEvent) => {
-      const target = (event.target as HTMLElement).closest<HTMLElement>(
-        'mark.comment-highlight[data-comment-id], [data-comment-id].csv-comment-hit, [data-comment-id].code-comment-hit',
-      )
+      const target = (event.target as HTMLElement).closest<HTMLElement>(COMMENT_TARGETS)
       if (!target || !scope.contains(target)) {
         return
       }
@@ -437,12 +438,16 @@ function DocComments({
 
       event.preventDefault()
       setActiveCommentId(commentId)
-      scrollToComment(commentId)
+      if (open) {
+        scrollToComment(commentId)
+      } else {
+        onOpen()
+      }
     }
 
     scope.addEventListener('click', onClick)
     return () => scope.removeEventListener('click', onClick)
-  }, [docColRef, open, scrollToComment, setActiveCommentId])
+  }, [docColRef, onOpen, open, scrollToComment, setActiveCommentId])
 
   useEffect(() => {
     if (!draft) {
