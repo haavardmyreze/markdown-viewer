@@ -1,7 +1,8 @@
 import { cp, readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { defineConfig, type Plugin } from 'vite'
+import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vitest/config'
 
 const PDFJS_ASSET_DIRS = ['cmaps', 'standard_fonts', 'wasm', 'iccs']
 
@@ -61,4 +62,6 @@ function pdfjsAssets(): Plugin {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), pdfjsAssets()],
+  // The browser tests in e2e/ have their own runner.
+  test: { include: ['src/**/*.test.{ts,tsx}'] },
 })

@@ -12,6 +12,8 @@ dist
 dist-firefox-extension
 dist-ssr
 release/
+test-results/
+playwright-report/
 *.xpi
 *.local
 
