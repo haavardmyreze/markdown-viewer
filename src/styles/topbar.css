@@ -32,10 +32,25 @@
   justify-content: space-between;
   gap: 1rem;
   padding-inline: 0.9rem 1rem;
+  position: relative;
+  isolation: isolate;
+  border: 0.5px solid transparent;
+  border-radius: 999px;
+}
+
+/* The glass is a layer of its own. An element that blurs or fades cuts its
+   children off from the page behind it, so with the glass on the bar itself
+   the settings popover inside could not blur, and fading the whole bar
+   turned the blur off until the fade was over. */
+.app-topbar::before {
+  content: '';
+  position: absolute;
+  inset: -0.5px;
+  z-index: -1;
   background: color-mix(in srgb, var(--surface) 52%, transparent);
   backdrop-filter: blur(24px) saturate(1.25);
   border: 0.5px solid color-mix(in srgb, var(--line-strong) 38%, transparent);
-  border-radius: 999px;
+  border-radius: inherit;
   box-shadow: var(--shadow-overlay);
 }
 

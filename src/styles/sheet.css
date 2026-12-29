@@ -94,8 +94,8 @@
   position: absolute;
   top: 0;
   left: 0;
+  /* No will-change: it scales a picture of the sheet, so zoomed text blurs. */
   transform-origin: 0 0;
-  will-change: transform;
 }
 
 .paper-scroll.csv-paper {

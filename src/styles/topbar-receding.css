@@ -2,12 +2,23 @@
  * Receding chrome — the topbar gets out of the way while reading.
  * ================================================================== */
 .reader-topbar-shell {
-  transition: transform 0.28s ease, opacity 0.28s ease;
+  transition: transform 0.28s ease;
+}
+
+/* Never fade the shell, the bar, or what holds an open popover: see
+   .app-topbar::before. */
+.reader-topbar-shell .app-topbar::before,
+.reader-topbar-shell .app-topbar > :not(:has(.settings-popover)) {
+  transition: opacity 0.28s ease;
+}
+
+.topbar-hidden .app-topbar::before,
+.topbar-hidden .app-topbar > * {
+  opacity: 0;
 }
 
 .reader-topbar-shell.topbar-hidden {
   transform: translateY(calc(-100% - 6px));
-  opacity: 0;
   pointer-events: none;
 }
 

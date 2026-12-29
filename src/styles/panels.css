@@ -25,11 +25,34 @@
   }
 }
 
+/* Lighter surfaces only fade; some are positioned with a transform. */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.palette-overlay,
+.lightbox-overlay,
+.selection-menu,
+.link-preview,
+.app-notice,
+.comment-rail-card,
+.comments-rail-hint,
+.global-drop-overlay::before,
+.global-drop-panel {
+  animation: fade-in 140ms ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .search-panel,
   .assistant-panel,
   .settings-popover,
   .present-toolbar-shell {
     animation: none;
+  }
+
+  .reader-topbar-shell {
+    transition: none;
   }
 }

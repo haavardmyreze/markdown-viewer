@@ -29,4 +29,12 @@
   position: fixed;
   top: 1rem;
   right: 1.25rem;
+  /* On black in every theme. */
+  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.lightbox-close:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.26);
 }

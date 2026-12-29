@@ -300,12 +300,20 @@
   display: grid;
   place-items: center;
   padding: 1.5rem;
-  background: rgba(0, 0, 0, 0.24);
-  backdrop-filter: blur(3px);
   pointer-events: none;
 }
 
+/* Beside the panel, not around it, so that the panel can blur too. */
+.global-drop-overlay::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.24);
+  backdrop-filter: blur(3px);
+}
+
 .global-drop-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
