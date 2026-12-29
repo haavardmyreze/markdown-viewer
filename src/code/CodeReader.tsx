@@ -28,7 +28,7 @@ import { useDocumentShell } from '../ui/useDocumentShell'
 import { CommandPalette } from '../ui/CommandPalette'
 import { InkAnnotation } from '../ui/InkAnnotation'
 import { LaserPointer } from '../ui/LaserPointer'
-import { SelectionMenu } from '../ui/SelectionMenu'
+import { DocumentMenu } from '../ui/DocumentMenu'
 import {
   createAskTopbarAction,
   createCommentsTopbarAction,
@@ -410,23 +410,12 @@ export default function CodeReader({
         onSwitchToDraw={toggleDrawMode}
         onExit={exitPresentationMode}
       />
-      <SelectionMenu
+      <DocumentMenu
         scopeRef={docColRef}
         disabled={drawMode || laserMode || commentsOpen}
-        actions={[
-          {
-            id: 'copy',
-            label: 'Copy',
-            onRun: (text) => {
-              void navigator.clipboard?.writeText(text)
-            },
-          },
-          {
-            id: 'ask',
-            label: 'Ask',
-            onRun: (text) => askAboutSelection(text),
-          },
-        ]}
+        fileName={fileName}
+        documentText={displayContent}
+        onAsk={askAboutSelection}
       />
 
       <DocAssistant

@@ -14,10 +14,12 @@ import { SearchPanel } from '../ui/SearchPanel'
 import { ThemePicker } from '../ui/ThemePicker'
 import { PageScaleSetting } from '../ui/ZoomSettings'
 import { CommandPalette } from '../ui/CommandPalette'
+import { DocumentMenu } from '../ui/DocumentMenu'
 import { createAskTopbarAction, createSearchTopbarAction } from '../ui/topbarActions'
 import { actionsPaletteGroup, libraryPaletteGroup, themePaletteGroup } from '../ui/paletteGroups'
 import { applyFindHighlights, type FindHighlights } from '../markdown/findHighlights'
 import DocAssistant from '../DocAssistant'
+import { quotePassage } from '../documentChunks'
 import type { LibraryDoc } from '../library'
 
 /** Links open beside the document, and only ordinary ones open at all. */
@@ -316,6 +318,16 @@ export default function DocxReader({
   return (
     <div className="reader-root" ref={readerRootRef} data-theme={theme}>
       <CommandPalette groups={paletteGroups} onAskQuery={askQuery} />
+
+      <DocumentMenu
+        scopeRef={contentRef}
+        fileName={fileName}
+        documentText={plainText}
+        onAsk={(text) => {
+          setAssistantPrefill({ text: quotePassage(text), tick: Date.now() })
+          openPanel('assistant')
+        }}
+      />
 
       <DocAssistant
         open={assistantOpen}

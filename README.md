@@ -2,7 +2,7 @@
 
 A calm, typography-focused document viewer. Opens Markdown, PDF, CSV, Excel, Word, PowerPoint, images, and code in one consistent reading surface — with contents, search, comments, an AI assistant, and a presentation mode (laser pointer + ink annotation) built in.
 
-Word and PowerPoint render fully client-side — nothing ever leaves the browser. Word (.docx) renders with real formatting; PowerPoint (.pptx) has no client-side slide renderer to lean on, so slides show as extracted text and images in reading order, not a faithful reproduction of the deck's layout.
+Word and PowerPoint render fully client-side — the document never leaves the browser unless you ask Claude about it. Word (.docx) renders with real formatting; PowerPoint (.pptx) has no client-side slide renderer to lean on, so slides show as extracted text and images in reading order, not a faithful reproduction of the deck's layout.
 
 Press the **Present** button in the toolbar (or `L` for laser, `D` to draw) to fade the chrome away and present a document; `Esc` exits. The command palette is on `Ctrl Space`.
 
@@ -59,6 +59,12 @@ powershell -ExecutionPolicy Bypass -File .\Register-ViewerAssociations.ps1
 ```
 
 Then set **Open with → Quiet Reader → Always** for the file types you want. See `launcher/README.md` for details.
+
+## Look up
+
+Right-click a word, or select a short phrase, and choose **Look up** for its dictionary definition. With an API key saved (see below), Claude also explains what the term means in this document. Hold Shift while right-clicking for the browser's own menu.
+
+Definitions come from [Wiktionary](https://www.wiktionary.org/) through [freedictionaryapi.com](https://freedictionaryapi.com/), which receives the word and nothing else. The explanation sends the text around the term, and the parts of the document that mention it, to Anthropic.
 
 ## Ask about this document
 

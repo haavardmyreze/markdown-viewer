@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react'
 import DocAssistant from '../DocAssistant'
+import { quotePassage } from '../documentChunks'
 import DocComments from '../DocComments'
 import type { CommentAnchor } from '../documentComments'
 import { useDocumentComments } from '../documentComments'
@@ -22,6 +23,7 @@ import { SearchPanel } from '../ui/SearchPanel'
 import { ThemePicker } from '../ui/ThemePicker'
 import { SheetZoomSetting } from '../ui/ZoomSettings'
 import { CommandPalette } from '../ui/CommandPalette'
+import { DocumentMenu } from '../ui/DocumentMenu'
 import { InkAnnotation } from '../ui/InkAnnotation'
 import { LaserPointer } from '../ui/LaserPointer'
 import {
@@ -404,6 +406,17 @@ export default function CsvReader({
         active={laserMode}
         onSwitchToDraw={toggleDrawMode}
         onExit={exitPresentationMode}
+      />
+
+      <DocumentMenu
+        scopeRef={docColRef}
+        disabled={drawMode || laserMode || commentsOpen}
+        fileName={fileName}
+        documentText={fullText}
+        onAsk={(text) => {
+          setAssistantPrefill({ text: quotePassage(text), tick: Date.now() })
+          openPanel('assistant')
+        }}
       />
 
       <DocAssistant

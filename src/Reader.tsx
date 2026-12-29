@@ -8,6 +8,7 @@ import {
 } from 'react'
 import { type Theme, type ThemePreference } from './theme'
 import DocAssistant from './DocAssistant'
+import { quotePassage } from './documentChunks'
 import DocComments from './DocComments'
 import { resolveSelectionAnchor } from './commentAnchors'
 import { applyCommentHighlights } from './markdown/commentHighlights'
@@ -45,7 +46,7 @@ import { SearchPanel } from './ui/SearchPanel'
 import { CommandPalette } from './ui/CommandPalette'
 import { InkAnnotation } from './ui/InkAnnotation'
 import { LaserPointer } from './ui/LaserPointer'
-import { SelectionMenu } from './ui/SelectionMenu'
+import { DocumentMenu } from './ui/DocumentMenu'
 import { TocRail } from './ui/TocRail'
 import { Lightbox } from './ui/Lightbox'
 import {
@@ -357,11 +358,7 @@ function Reader({
 
   const askAboutSelection = useCallback(
     (text: string) => {
-      const quoted = text.length > 600 ? `${text.slice(0, 600)}…` : text
-      setAssistantPrefill({
-        text: `Regarding this passage:\n\n"${quoted}"\n\n`,
-        tick: Date.now(),
-      })
+      setAssistantPrefill({ text: quotePassage(text), tick: Date.now() })
       openPanel('assistant')
     },
     [openPanel],
@@ -507,20 +504,13 @@ function Reader({
         onSwitchToDraw={toggleDrawMode}
         onExit={exitPresentationMode}
       />
-      <SelectionMenu
+      <DocumentMenu
         scopeRef={docColRef}
         disabled={commentsOpen || drawMode}
-        actions={[
-          { id: 'comment', label: 'Comment', onRun: () => commentOnSelection() },
-          { id: 'ask', label: 'Ask', onRun: askAboutSelection },
-          {
-            id: 'copy',
-            label: 'Copy',
-            onRun: (text) => {
-              void navigator.clipboard?.writeText(text)
-            },
-          },
-        ]}
+        fileName={fileName}
+        documentText={markdown}
+        onAsk={askAboutSelection}
+        onComment={commentOnSelection}
       />
       <TocRail
         sections={tocRailSections}

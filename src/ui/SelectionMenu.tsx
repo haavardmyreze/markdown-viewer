@@ -1,5 +1,4 @@
 import {
-  type ReactNode,
   type RefObject,
   useEffect,
   useRef,
@@ -9,7 +8,6 @@ import {
 export type SelectionAction = {
   id: string
   label: string
-  icon?: ReactNode
   onRun: (selectionText: string) => void
 }
 
@@ -17,7 +15,7 @@ type SelectionMenuProps = {
   /** Selections outside this element are ignored. */
   scopeRef: RefObject<HTMLElement | null>
   disabled?: boolean
-  actions: SelectionAction[]
+  actionsFor: (text: string) => SelectionAction[]
 }
 
 type MenuState = {
@@ -30,7 +28,7 @@ type MenuState = {
  * Floating action menu that appears above a text selection — the selection
  * is the interface: comment, ask, copy without reaching for a panel.
  */
-export function SelectionMenu({ scopeRef, disabled, actions }: SelectionMenuProps) {
+export function SelectionMenu({ scopeRef, disabled, actionsFor }: SelectionMenuProps) {
   const [state, setState] = useState<MenuState | null>(null)
   const visibleRef = useRef(false)
 
@@ -85,7 +83,12 @@ export function SelectionMenu({ scopeRef, disabled, actions }: SelectionMenuProp
       frame = window.requestAnimationFrame(update)
     }
 
-    const onMouseUp = () => schedule()
+    const onMouseUp = (event: MouseEvent) => {
+      // The right button has a menu of its own.
+      if (event.button === 0) {
+        schedule()
+      }
+    }
 
     const onSelectionChange = () => {
       const selection = window.getSelection()
@@ -126,7 +129,7 @@ export function SelectionMenu({ scopeRef, disabled, actions }: SelectionMenuProp
       aria-label="Selection actions"
       style={{ left: state.x, top: state.y }}
     >
-      {actions.map((action) => (
+      {actionsFor(state.text).map((action) => (
         <button
           key={action.id}
           type="button"
@@ -138,8 +141,7 @@ export function SelectionMenu({ scopeRef, disabled, actions }: SelectionMenuProp
             action.onRun(text)
           }}
         >
-          {action.icon}
-          <span>{action.label}</span>
+          {action.label}
         </button>
       ))}
     </div>

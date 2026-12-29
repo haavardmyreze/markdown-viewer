@@ -168,6 +168,12 @@ export function buildSystemPrompt(fileName: string, source: string, sectionIndex
   return lines.join('\n')
 }
 
+/** A selected passage, ready for the reader to add a question to. */
+export function quotePassage(text: string) {
+  const quoted = text.length > 600 ? `${text.slice(0, 600)}…` : text
+  return `Regarding this passage:\n\n"${quoted}"\n\n`
+}
+
 /** The question as sent: with passages when the document itself is not. */
 export function buildQuestion(source: string, question: string, previousQuestion = '') {
   if (sendsFullDocument(source)) {

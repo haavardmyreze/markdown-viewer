@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react'
 import DocAssistant from '../DocAssistant'
+import { quotePassage } from '../documentChunks'
 import DocComments from '../DocComments'
 import type { CommentAnchor } from '../documentComments'
 import { useDocumentComments } from '../documentComments'
@@ -26,7 +27,7 @@ import { ThemePicker } from '../ui/ThemePicker'
 import { CommandPalette } from '../ui/CommandPalette'
 import { InkAnnotation } from '../ui/InkAnnotation'
 import { LaserPointer } from '../ui/LaserPointer'
-import { SelectionMenu } from '../ui/SelectionMenu'
+import { DocumentMenu } from '../ui/DocumentMenu'
 import { MAX_TICKS, TocRail } from '../ui/TocRail'
 import {
   createAskTopbarAction,
@@ -347,11 +348,7 @@ export default function PdfReader({
 
   const askAboutSelection = useCallback(
     (text: string) => {
-      const quoted = text.length > 600 ? `${text.slice(0, 600)}…` : text
-      setAssistantPrefill({
-        text: `Regarding this passage:\n\n"${quoted}"\n\n`,
-        tick: Date.now(),
-      })
+      setAssistantPrefill({ text: quotePassage(text), tick: Date.now() })
       openPanel('assistant')
     },
     [openPanel],
@@ -523,20 +520,13 @@ export default function PdfReader({
         onSwitchToDraw={toggleDrawMode}
         onExit={exitPresentationMode}
       />
-      <SelectionMenu
+      <DocumentMenu
         scopeRef={docColRef}
         disabled={commentsOpen || drawMode}
-        actions={[
-          { id: 'comment', label: 'Comment', onRun: () => commentOnSelection() },
-          { id: 'ask', label: 'Ask', onRun: askAboutSelection },
-          {
-            id: 'copy',
-            label: 'Copy',
-            onRun: (text) => {
-              void navigator.clipboard?.writeText(text)
-            },
-          },
-        ]}
+        fileName={fileName}
+        documentText={fullText}
+        onAsk={askAboutSelection}
+        onComment={commentOnSelection}
       />
       <TocRail
         sections={railSections}

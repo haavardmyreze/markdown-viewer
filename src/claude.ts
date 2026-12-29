@@ -15,6 +15,8 @@ export type ClaudeChatMessage = {
 type StreamHandlers = {
   onToken: (token: string) => void
   signal?: AbortSignal
+  /** How much thought to give it. The model's own default when left out. */
+  effort?: 'low' | 'medium' | 'high'
 }
 
 export type ClaudeReply = {
@@ -152,6 +154,7 @@ export async function streamClaudeChat(
       // The document is in here; caching it makes follow-ups cheap and quick.
       system: [{ type: 'text', text: systemPrompt, cache_control: { type: 'ephemeral' } }],
       messages,
+      ...(handlers.effort ? { output_config: { effort: handlers.effort } } : {}),
     }),
     signal: handlers.signal,
   })
