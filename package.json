@@ -6,9 +6,6 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "build:firefox-extension": "node ./scripts/build-firefox-extension.mjs",
-    "package:firefox-extension": "npm run build:firefox-extension && node ./scripts/package-firefox-extension.mjs",
-    "sign:firefox-extension": "npm run build:firefox-extension && node ./scripts/sign-firefox-extension.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",
@@ -46,7 +43,6 @@
     "oxlint": "^1.99.0",
     "typescript": "~6.0.2",
     "vite": "^8.4.6",
-    "vitest": "^4.1.12",
-    "web-ext": "^10.10.0"
+    "vitest": "^4.1.12"
   }
 }

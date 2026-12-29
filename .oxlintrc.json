@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["react", "typescript", "oxc"],
-  "ignorePatterns": ["dist", "dist-firefox-extension", "release"],
+  "ignorePatterns": ["dist"],
   "rules": {
     "react/rules-of-hooks": "error",
     "react/only-export-components": ["warn", { "allowConstantExport": true }],
@@ -11,11 +11,6 @@
     "react/immutability": "off"
   },
   "overrides": [
-    {
-      // Loaded together as plain scripts, so they share one global scope.
-      "files": ["extension/*.js"],
-      "rules": { "no-unused-vars": "off" }
-    },
     {
       // A table of components for react-markdown, not a component module.
       "files": ["src/markdown/CodeBlocks.tsx"],

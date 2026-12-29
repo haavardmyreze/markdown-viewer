@@ -9,12 +9,9 @@ lerna-debug.log*
 
 node_modules
 dist
-dist-firefox-extension
 dist-ssr
-release/
 test-results/
 playwright-report/
-*.xpi
 *.local
 
 # Editor directories and files
