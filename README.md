@@ -64,7 +64,7 @@ Then set **Open with → Quiet Reader → Always** for the file types you want. 
 
 Right-click a word, or select a short phrase, and choose **Look up** for its dictionary definition. With an API key saved (see below), Claude also explains what the term means in this document. Hold Shift while right-clicking for the browser's own menu.
 
-Definitions come from [Wiktionary](https://www.wiktionary.org/) through [freedictionaryapi.com](https://freedictionaryapi.com/), which receives the word and nothing else. The explanation sends the text around the term, and the parts of the document that mention it, to Anthropic.
+Definitions come from [Wiktionary](https://www.wiktionary.org/) through [freedictionaryapi.com](https://freedictionaryapi.com/), which receives the word and nothing else. The explanation sends the text around the term to Anthropic, along with the document: whole up to about 60,000 characters, and otherwise its opening and the parts that mention the term. A whole document is cached, so looking up several words in a row stays cheap.
 
 ## Ask about this document
 

@@ -33,7 +33,8 @@ async function services(page: Page) {
       : route.fulfill({ json: { word: asked.at(-1), entries: [] } })
   })
   await page.route('https://api.anthropic.com/**', (route) => {
-    prompts.push(route.request().postDataJSON().messages[0].content)
+    const { system, messages } = route.request().postDataJSON()
+    prompts.push(`${system[0].text}\n${messages[0].content}`)
     const events = [
       { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Here it is a flash of blur.' } },
       { type: 'message_delta', delta: { stop_reason: 'end_turn' } },
