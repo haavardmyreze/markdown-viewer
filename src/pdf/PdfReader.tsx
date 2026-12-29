@@ -189,12 +189,16 @@ export default function PdfReader({
   const readingText = sizes.length > 0 && pageTexts.length < sizes.length
   useEffect(() => clearPdfSearchCache, [])
 
-  const fullText = useMemo(
+  const getFullText = useCallback(
     () =>
-      assistantOpen
-        ? pageTexts.map((text, index) => `### [Page ${index + 1}](#pdf-page-${index + 1})\n${text}`).join('\n\n')
-        : '',
-    [assistantOpen, pageTexts],
+      pageTexts
+        .map((text, index) => `### [Page ${index + 1}](#pdf-page-${index + 1})\n${text}`)
+        .join('\n\n'),
+    [pageTexts],
+  )
+  const fullText = useMemo(
+    () => (assistantOpen ? getFullText() : ''),
+    [assistantOpen, getFullText],
   )
 
   const openComments = useCallback(() => openPanel('comments'), [openPanel])
@@ -524,7 +528,7 @@ export default function PdfReader({
         scopeRef={docColRef}
         disabled={commentsOpen || drawMode}
         fileName={fileName}
-        documentText={fullText}
+        getDocumentText={getFullText}
         onAsk={askAboutSelection}
         onComment={commentOnSelection}
       />

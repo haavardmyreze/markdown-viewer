@@ -9,9 +9,11 @@ const MAX_WORDS = 4
 
 export type DictionarySense = {
   definition: string
-  /** "informal", "computing" and the like. */
-  labels: string[]
+  /** "informal, video games" and the like. */
+  labels: string
   example: string
+  /** Only says which word this is a form of. */
+  formOf: string
 }
 
 export type DictionaryEntry = {
@@ -56,8 +58,9 @@ export type ApiResponse = {
 }
 
 /** Grammar notes that say nothing about what a word means. */
-const HIDDEN_LABELS = new Set(['countable', 'uncountable', 'transitive', 'intransitive', 'form-of'])
-const NORWEGIAN = ['nb', 'nn', 'no']
+const HIDDEN_LABELS = new Set(['countable', 'uncountable', 'transitive', 'intransitive'])
+/** What is left of formulas and tables that did not survive the trip. */
+const GARBLED = /#\d+;|\{\||\\[a-z]/i
 
 /** Language codes to show, given the browser's: always with English. */
 export function dictionaryLanguages(browserLanguages: readonly string[]) {
@@ -65,7 +68,8 @@ export function dictionaryLanguages(browserLanguages: readonly string[]) {
   return [
     ...new Set([
       'en',
-      ...codes.flatMap((code) => (NORWEGIAN.includes(code) ? NORWEGIAN : [code])),
+      // Bokmål goes by both codes.
+      ...codes.flatMap((code) => (code === 'nb' || code === 'no' ? ['nb', 'no'] : [code])),
     ]),
   ]
 }
@@ -82,18 +86,21 @@ export function dictionaryTerm(text: string) {
 }
 
 function toSense(sense: ApiSense): DictionarySense {
+  const text = sense.definition?.trim() ?? ''
+  // The labels come first: "(countable, informal) A problem …"
+  const [, labels = '', definition = text] = /^\(([^()]+)\)\s+(.+)$/s.exec(text) ?? []
   return {
-    definition: sense.definition?.trim() ?? '',
-    labels: (sense.tags ?? []).filter((tag) => !HIDDEN_LABELS.has(tag)).slice(0, 3),
-    example: sense.examples?.[0]?.trim() ?? '',
+    definition: GARBLED.test(definition) ? '' : definition,
+    labels: labels
+      .split(', ')
+      .filter((label) => !HIDDEN_LABELS.has(label))
+      .join(', '),
+    example: sense.examples?.find((example) => !GARBLED.test(example))?.trim() ?? '',
+    // "plural of glitch"
+    formOf: sense.tags?.includes('form of')
+      ? (/ of ([\p{L}'-]+)[.:;]?$/u.exec(definition)?.[1] ?? '')
+      : '',
   }
-}
-
-/** "plural of glitch" → "glitch" */
-function baseWord(definition: string) {
-  return /\b(?:plural|singular|tense|participle|form|comparative|superlative|definite|indefinite|imperative|passive|genitive)\b.* of ([\p{L}'-]+)[.:;]?$/iu.exec(
-    definition,
-  )?.[1]
 }
 
 export function parseDictionary(response: ApiResponse, languages: string[]): DictionaryResult {
@@ -125,9 +132,10 @@ export function parseDictionary(response: ApiResponse, languages: string[]): Dic
     for (const sense of entry.senses ?? []) {
       const words = new Map<string, { title: string; words: Set<string> }>()
       for (const { language, word: translated } of sense.translations ?? []) {
-        const to = language?.code ?? ''
+        const to = language?.code === 'no' ? 'nb' : (language?.code ?? '')
         if (translated && to !== code && languages.includes(to)) {
-          const found = words.get(to) ?? { title: language?.name ?? to, words: new Set() }
+          const title = to === 'nb' ? 'Norwegian' : (language?.name ?? to)
+          const found = words.get(to) ?? { title, words: new Set() }
           found.words.add(translated)
           words.set(to, found)
         }
@@ -136,7 +144,7 @@ export function parseDictionary(response: ApiResponse, languages: string[]): Dic
         const target = perLanguage.get(to) ?? { title: found.title, senses: [] }
         const definition = [...found.words].join(', ')
         if (!target.senses.some((known) => known.definition === definition)) {
-          target.senses.push({ definition, labels: [], example: '' })
+          target.senses.push({ definition, labels: '', example: '', formOf: '' })
         }
         perLanguage.set(to, target)
       }
@@ -163,8 +171,7 @@ export function parseDictionary(response: ApiResponse, languages: string[]): Dic
 /** The word this one is only a form of, such as a plural. */
 export function lemmaOf({ groups }: DictionaryResult) {
   const senses = groups.flatMap((group) => group.entries.flatMap((entry) => entry.senses))
-  const bases = senses.map((sense) => baseWord(sense.definition))
-  return bases.length > 0 && bases.every(Boolean) ? bases[0]! : null
+  return senses.length > 0 && senses.every((sense) => sense.formOf) ? senses[0].formOf : null
 }
 
 async function fetchEntries(term: string, languages: string[]): Promise<DictionaryResult | null> {

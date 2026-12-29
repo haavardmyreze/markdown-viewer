@@ -11,7 +11,8 @@ type DocumentMenuProps = {
   scopeRef: RefObject<HTMLElement | null>
   disabled?: boolean
   fileName: string
-  documentText: string
+  /** Asked for when something is looked up: a book takes a while to put together. */
+  getDocumentText: () => string
   onAsk: (text: string) => void
   onComment?: () => void
 }
@@ -32,7 +33,7 @@ export function DocumentMenu({
   scopeRef,
   disabled,
   fileName,
-  documentText,
+  getDocumentText,
   onAsk,
   onComment,
 }: DocumentMenuProps) {
@@ -108,7 +109,7 @@ export function DocumentMenu({
         term: text.replace(/\s+/g, ' '),
         passage: passageAround(range, scope),
         fileName,
-        documentText,
+        documentText: getDocumentText(),
       },
     })
   }

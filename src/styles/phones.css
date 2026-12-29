@@ -17,7 +17,7 @@
 
   .app-topbar {
     gap: 0.5rem;
-    padding-inline: 0.5rem;
+    padding-inline: calc(0.5rem + 1px);
   }
 
   .topbar-lead {

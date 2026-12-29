@@ -10,7 +10,7 @@ const ENTRY = {
       pronunciations: [{ type: 'ipa', text: '/ɡlɪtʃ/' }],
       senses: [
         {
-          definition: 'A problem affecting function.',
+          definition: '(informal) A problem affecting function.',
           tags: ['informal'],
           examples: ['They are still trying to work out all the glitches.'],
         },
@@ -30,7 +30,7 @@ async function services(page: Page) {
     asked.push(new URL(route.request().url()).pathname.split('/').pop()!)
     return asked.at(-1) === 'glitch'
       ? route.fulfill({ json: ENTRY })
-      : route.fulfill({ status: 404, json: {} })
+      : route.fulfill({ json: { word: asked.at(-1), entries: [] } })
   })
   await page.route('https://api.anthropic.com/**', (route) => {
     prompts.push(route.request().postDataJSON().messages[0].content)
@@ -80,7 +80,7 @@ test('looks a word up from the right-click menu', async ({ app, open }) => {
   const card = app.getByRole('dialog', { name: 'Look up “Glitch”' })
   await expect(card).toContainText('A problem affecting function.')
   await expect(card).not.toContainText('A third sense.')
-  await card.getByRole('button', { name: '1 more' }).click()
+  await card.getByRole('button', { name: 'more', exact: true }).click()
   await expect(card).toContainText('A third sense.')
   expect(asked).toEqual(['glitch'])
 
@@ -107,13 +107,18 @@ test('Claude explains the term in its context when there is a key', async ({ app
 })
 
 test('looks up text in a PDF and in a Word document', async ({ app, open }) => {
-  await services(app)
+  const { prompts } = await services(app)
+  await app.evaluate(() => localStorage.setItem('mdv-claude-api-key', 'test'))
   await open(pdf('a.pdf', [{ width: 612, height: 792, text: 'One glitch here' }]))
   await expect(app.locator('.pdf-text-layer span').first()).toBeAttached()
   await rightClickWord(app, 'glitch')
   await app.getByRole('menuitem', { name: 'Look up “glitch”' }).click()
   const card = app.getByRole('dialog')
-  await expect(card).toContainText('A sudden voltage spike.')
+  await expect(card).toContainText('A problem affecting function.')
+
+  // Claude gets the document, not only the line.
+  await expect.poll(() => prompts.length).toBe(1)
+  expect(prompts[0]).toContain('[Page 1](#pdf-page-1)')
 
   // A click elsewhere puts it away.
   await app.mouse.click(5, 400)
@@ -124,7 +129,7 @@ test('looks up text in a PDF and in a Word document', async ({ app, open }) => {
   await expect(app.getByText('Another glitch there')).toBeVisible()
   await rightClickWord(app, 'glitch')
   await app.getByRole('menuitem', { name: 'Look up “glitch”' }).click()
-  await expect(card).toContainText('A sudden voltage spike.')
+  await expect(card).toContainText('A problem affecting function.')
 })
 
 test('the card stays inside the window and follows its word', async ({ app, open }) => {

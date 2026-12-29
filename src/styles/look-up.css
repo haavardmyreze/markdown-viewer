@@ -186,8 +186,8 @@
   cursor: pointer;
 }
 
-.look-up-entry > .look-up-more {
-  margin: 0.15rem 0 0 1.6rem;
+.look-up section > .look-up-more {
+  margin: 0.25rem 0 0 1.8rem;
 }
 
 .look-up-more:hover,

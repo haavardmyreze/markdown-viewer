@@ -270,7 +270,7 @@ export default function PptxReader({
       <DocumentMenu
         scopeRef={slidesHostRef}
         fileName={fileName}
-        documentText={plainText}
+        getDocumentText={() => plainText}
         onAsk={(text) => {
           setAssistantPrefill({ text: quotePassage(text), tick: Date.now() })
           openPanel('assistant')

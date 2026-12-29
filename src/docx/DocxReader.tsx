@@ -322,7 +322,7 @@ export default function DocxReader({
       <DocumentMenu
         scopeRef={contentRef}
         fileName={fileName}
-        documentText={plainText}
+        getDocumentText={() => plainText}
         onAsk={(text) => {
           setAssistantPrefill({ text: quotePassage(text), tick: Date.now() })
           openPanel('assistant')

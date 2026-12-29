@@ -414,7 +414,7 @@ export default function CodeReader({
         scopeRef={docColRef}
         disabled={drawMode || laserMode || commentsOpen}
         fileName={fileName}
-        documentText={displayContent}
+        getDocumentText={() => displayContent}
         onAsk={askAboutSelection}
       />
 

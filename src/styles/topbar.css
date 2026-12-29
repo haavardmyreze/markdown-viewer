@@ -31,10 +31,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding-inline: 0.9rem 1rem;
+  /* With room for the edge the glass has. */
+  padding-inline: calc(0.9rem + 1px) calc(1rem + 1px);
   position: relative;
   isolation: isolate;
-  border: 0.5px solid transparent;
   border-radius: 999px;
 }
 
@@ -45,7 +45,7 @@
 .app-topbar::before {
   content: '';
   position: absolute;
-  inset: -0.5px;
+  inset: 0;
   z-index: -1;
   background: color-mix(in srgb, var(--surface) 52%, transparent);
   backdrop-filter: blur(24px) saturate(1.25);
@@ -69,7 +69,7 @@
   min-width: var(--topbar-pill-h);
   max-width: none;
   margin: 0;
-  padding-inline: 0.65rem;
+  padding-inline: calc(0.65rem + 1px);
   justify-content: center;
 }
 

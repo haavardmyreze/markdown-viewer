@@ -20,7 +20,7 @@ describe('dictionaryTerm', () => {
 
 describe('dictionaryLanguages', () => {
   it('always has English, and all of Norwegian', () => {
-    expect(dictionaryLanguages(['nb-NO', 'en-US'])).toEqual(['en', 'nb', 'nn', 'no'])
+    expect(dictionaryLanguages(['nb-NO', 'en-US'])).toEqual(['en', 'nb', 'no'])
     expect(dictionaryLanguages(['de'])).toEqual(['en', 'de'])
   })
 })
@@ -41,12 +41,12 @@ describe('parseDictionary', () => {
           pronunciations: [{ type: 'enpr', text: 'glĭch' }, { type: 'ipa', text: '/ɡlɪtʃ/' }],
           senses: [
             {
-              definition: 'A problem affecting function.',
+              definition: '(countable, informal) A problem affecting function.',
               tags: ['countable', 'informal'],
-              examples: ['a computer glitch'],
+              examples: ['#92;#123;1#92;#125;', 'a computer glitch'],
               translations: [
                 { language: bokmal, word: 'feil' },
-                { language: bokmal, word: 'glipp' },
+                { language: { code: 'no', name: 'Norwegian' }, word: 'glipp' },
                 { language: { code: 'de', name: 'German' }, word: 'Panne' },
               ],
             },
@@ -62,7 +62,7 @@ describe('parseDictionary', () => {
   it('shows the reader’s languages, then translations into them', () => {
     expect(result.groups.map((group) => group.title)).toEqual([
       'English',
-      'English – Norwegian Bokmål',
+      'English – Norwegian',
     ])
     expect(result.groups[0].entries).toEqual([
       {
@@ -72,8 +72,9 @@ describe('parseDictionary', () => {
         senses: [
           {
             definition: 'A problem affecting function.',
-            labels: ['informal'],
+            labels: 'informal',
             example: 'a computer glitch',
+            formOf: '',
           },
         ],
       },
@@ -87,15 +88,15 @@ describe('parseDictionary', () => {
   })
 
   it('finds the word that a form belongs to', () => {
-    const form = (definition: string) =>
+    const form = (definition: string, tags = ['form of']) =>
       lemmaOf(
-        parseDictionary({ word: 'x', entries: [{ language: english, senses: [{ definition }] }] }, [
+        parseDictionary({ word: 'x', entries: [{ language: english, senses: [{ definition, tags }] }] }, [
           'en',
         ]),
       )
     expect(form('plural of glitch')).toBe('glitch')
     expect(form('simple past and past participle of run')).toBe('run')
-    expect(form('A group of people')).toBeNull()
+    expect(form('A group of people', [])).toBeNull()
   })
 })
 

@@ -508,7 +508,7 @@ function Reader({
         scopeRef={docColRef}
         disabled={commentsOpen || drawMode}
         fileName={fileName}
-        documentText={markdown}
+        getDocumentText={() => markdown}
         onAsk={askAboutSelection}
         onComment={commentOnSelection}
       />

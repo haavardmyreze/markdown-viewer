@@ -10,6 +10,7 @@ import {
   type DictionaryEntry,
   type DictionaryGroup,
   type DictionaryResult,
+  type DictionarySense,
 } from './dictionary'
 import { explainTerm, type LookUpRequest } from './explainTerm'
 
@@ -25,7 +26,10 @@ const GAP = 14
 const CARD_WIDTH = 400
 /** Below this the other side of the term is tried. */
 const GOOD_HEIGHT = 420
-const SENSES_AT_FIRST = 2
+const ENTRIES_AT_FIRST = 2
+// So that what Claude says is in sight below.
+const SENSES_AT_FIRST = 1
+const MAX_HEIGHT = 620
 
 type Place = { left: number; width: number; arrow: number; height: number } & (
   | { top: number; bottom?: undefined }
@@ -49,12 +53,12 @@ function placeAt(range: Range): Place | null {
   // A long selection can leave no room on either side: then over it.
   const room = Math.max(above, below, 160)
   return below >= Math.min(GOOD_HEIGHT, room)
-    ? { left, width, arrow, height: Math.min(below, 560), top: rect.bottom + GAP }
+    ? { left, width, arrow, height: Math.min(below, MAX_HEIGHT), top: rect.bottom + GAP }
     : {
         left,
         width,
         arrow,
-        height: Math.min(room, 560),
+        height: Math.min(room, MAX_HEIGHT),
         bottom: Math.min(window.innerHeight - rect.top + GAP, window.innerHeight - room - EDGE),
       }
 }
@@ -88,11 +92,7 @@ function usePlace(range: Range, onClose: () => void) {
   return place
 }
 
-function Entry({ entry }: { entry: DictionaryEntry }) {
-  const [all, setAll] = useState(false)
-  const senses = all ? entry.senses : entry.senses.slice(0, SENSES_AT_FIRST)
-  const numbered = entry.senses.length > 1
-
+function Entry({ entry, senses }: { entry: DictionaryEntry; senses: DictionarySense[] }) {
   return (
     <div className="look-up-entry">
       <p className="look-up-word">
@@ -100,33 +100,45 @@ function Entry({ entry }: { entry: DictionaryEntry }) {
         {entry.pronunciation ? <span className="look-up-ipa">| {entry.pronunciation} |</span> : null}
         <span className="look-up-kind">{entry.partOfSpeech}</span>
       </p>
-      <ol className={numbered ? 'look-up-senses look-up-numbered' : 'look-up-senses'}>
+      <ol
+        className={
+          entry.senses.length > 1 ? 'look-up-senses look-up-numbered' : 'look-up-senses'
+        }
+      >
         {senses.map((sense, index) => (
           <li key={index}>
-            {sense.labels.length > 0 ? (
-              <span className="look-up-labels">{sense.labels.join(', ')} </span>
-            ) : null}
+            {sense.labels ? <span className="look-up-labels">{sense.labels} </span> : null}
             {sense.definition}
             {sense.example ? <span className="look-up-example"> {sense.example}</span> : null}
           </li>
         ))}
       </ol>
-      {senses.length < entry.senses.length ? (
-        <button type="button" className="look-up-more" onClick={() => setAll(true)}>
-          {entry.senses.length - senses.length} more
-        </button>
-      ) : null}
     </div>
   )
 }
 
 function Group({ group }: { group: DictionaryGroup }) {
+  const [all, setAll] = useState(false)
+  const entries = all ? group.entries : group.entries.slice(0, ENTRIES_AT_FIRST)
+  const more =
+    entries.length < group.entries.length ||
+    entries.some((entry) => entry.senses.length > SENSES_AT_FIRST)
+
   return (
     <section>
       <h2>{group.title}</h2>
-      {group.entries.map((entry, index) => (
-        <Entry key={index} entry={entry} />
+      {entries.map((entry, index) => (
+        <Entry
+          key={index}
+          entry={entry}
+          senses={all ? entry.senses : entry.senses.slice(0, SENSES_AT_FIRST)}
+        />
       ))}
+      {more && !all ? (
+        <button type="button" className="look-up-more" onClick={() => setAll(true)}>
+          more
+        </button>
+      ) : null}
     </section>
   )
 }

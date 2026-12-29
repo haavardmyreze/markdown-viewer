@@ -412,7 +412,7 @@ export default function CsvReader({
         scopeRef={docColRef}
         disabled={drawMode || laserMode || commentsOpen}
         fileName={fileName}
-        documentText={fullText}
+        getDocumentText={() => csvFullText(index)}
         onAsk={(text) => {
           setAssistantPrefill({ text: quotePassage(text), tick: Date.now() })
           openPanel('assistant')
